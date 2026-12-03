@@ -24,7 +24,17 @@ def register(request):
 
 @login_required
 def dashboard(request):
-    return render(request,"dashboard.html",{"cases":Case.objects.filter(owner=request.user)})
+    try:
+        cases = Case.objects.filter(owner=request.user)
+        return render(request, "dashboard.html", {"cases": cases})
+    except Exception as e:
+        import traceback
+        print("ОШИБКА DASHBOARD:")
+        traceback.print_exc()
+        return HttpResponse(
+            "<pre>" + traceback.format_exc() + "</pre>",
+            status=500
+        )
 
 @login_required
 def create_case(request):
