@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<h1>Данные педагога</h1><form method="post">{% csrf_token %}{{ form.as_p }}<button>Сохранить и перейти к документам</button></form>{% endblock %}

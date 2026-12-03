@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<h1>Мои дела</h1><a class="button" href="/case/new/">Создать дело</a>{% for c in cases %}<article><h3><a href="/case/{{ c.id }}/">{{ c.teacher_name }}</a></h3><p>{{ c.school }} · {{ c.get_category_display() }} категория</p></article>{% empty %}<p>Пока нет дел. Создайте первое.</p>{% endfor %}{% endblock %}
