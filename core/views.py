@@ -47,29 +47,57 @@ def create_case(request):
     return render(request,"case_form.html",{"form":form})
 
 @login_required
-def case_detail(request,case_id):
-    case=get_object_or_404(Case,pk=case_id,owner=request.user)
-    if request.method=="POST":
-        form=EvidenceForm(request.POST,request.FILES)
-        if form.is_valid():
-            f=form.cleaned_data["file"]
-            ext=Path(f.name).suffix.lower()
-            if ext not in ALLOWED:
-                messages.error(request,"Этот формат пока не поддерживается.")
-            elif f.size>MAX_SIZE:
-                messages.error(request,"Файл больше 15 МБ.")
-            else:
-                ev=form.save(commit=False); ev.case=case; ev.original_name=f.name; ev.save()
-                try:
-                    ev.extracted_text,ev.analysis=analyze_document(ev)
-                    ev.save(update_fields=["extracted_text","analysis"])
-                except Exception as e:
-                    ev.analysis="Не удалось обработать файл. Проверьте его вручную."
-                    ev.save(update_fields=["analysis"])
-                return redirect("case_detail",case_id=case.id)
-    else: form=EvidenceForm()
-    required,present,issues=case_report(case)
-    return render(request,"detail.html",{"case":case,"form":form,"required":required,"present":present,"issues":issues})
+def case_detail(request, case_id):
+    import traceback
+
+    try:
+        case = get_object_or_404(
+            Case, pk=case_id, owner=request.user
+        )
+
+        if request.method == "POST":
+            form = EvidenceForm(request.POST, request.FILES)
+            if form.is_valid():
+                f = form.cleaned_data["file"]
+                ext = Path(f.name).suffix.lower()
+
+                if ext not in ALLOWED:
+                    messages.error(
+                        request, "Этот формат пока не поддерживается."
+                    )
+                elif f.size > MAX_SIZE:
+                    messages.error(request, "Файл больше 15 МБ.")
+                else:
+                    ev = form.save(commit=False)
+                    ev.case = case
+                    ev.original_name = f.name
+                    ev.save()
+
+                    try:
+                        ev.extracted_text, ev.analysis = analyze_document(ev)
+                        ev.save(update_fields=["extracted_text", "analysis"])
+                    except Exception:
+                        ev.analysis = "Не удалось обработать файл. Проверьте его вручную."
+                        ev.save(update_fields=["analysis"])
+
+                    return redirect("case_detail", case_id=case.id)
+        else:
+            form = EvidenceForm()
+
+        required, present, issues = case_report(case)
+
+        return render(request, "detail.html", {
+            "case": case,
+            "form": form,
+            "required": required,
+            "present": present,
+            "issues": issues
+        })
+
+    except Exception:
+        print("ОШИБКА CASE_DETAIL:")
+        traceback.print_exc()
+        return HttpResponse("Ошибка страницы документов.", status=500)
 
 @login_required
 def delete_evidence(request,case_id,evidence_id):
