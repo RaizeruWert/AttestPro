@@ -42,6 +42,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "home"
+LOGIN_URL = "/login/"
 FILE_UPLOAD_MAX_MEMORY_SIZE = 15 * 1024 * 1024
 CSRF_TRUSTED_ORIGINS = [
     "https://attestpro.onrender.com",
