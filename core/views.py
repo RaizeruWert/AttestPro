@@ -62,9 +62,9 @@ def case_detail(request, case_id):
                 ext = Path(f.name).suffix.lower()
 
                 if ext not in ALLOWED:
-                    messages.error(
-                        request, "Этот формат пока не поддерживается."
-                    )
+                    messages.error(request, "Этот формат пока не поддерживается.")
+                elif f.size == 0:
+                    messages.error(request, "Нельзя загрузить пустой файл.")
                 elif f.size > MAX_SIZE:
                     messages.error(request, "Файл больше 15 МБ.")
                 else:
