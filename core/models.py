@@ -23,4 +23,5 @@ class Evidence(models.Model):
     uploaded_at = models.DateTimeField(auto_now_add=True)
     extracted_text = models.TextField(blank=True)
     analysis = models.TextField(blank=True)
+    is_readable = models.BooleanField(default=False)
     def __str__(self): return self.original_name
