@@ -36,38 +36,58 @@ def extract_text(path):
             return "[OCR недоступен: установите Tesseract OCR и языковой пакет rus.]"
     return ""
 
+
 def analyze_document(evidence):
-    name = evidence.original_name.lower()
-    text = extract_text(evidence.file.path)
-    low = text.lower()
+    text = ""
     notes = []
+
+    try:
+        text = extract_text(evidence.file.path)
+    except Exception:
+        notes.append("Не удалось прочитать файл. Возможно, он повреждён.")
+
+    low = text.lower()
+
     if not text.strip():
-        notes.append("Не удалось извлечь текст. Возможно, это скан без OCR или файл пустой.")
-    if evidence.kind == "training":
-        if re.search(r"72\s*(час|ч\b)", low):
-            notes.append("Найдено упоминание 72 часов. Проверьте даты, название программы и документ об обучении.")
-        elif re.search(r"час|академ", low):
-            notes.append("Найдены упоминания часов, но сумма 72 часа автоматически не подтверждена.")
-        else:
-            notes.append("Не найдено явное количество часов. Проверьте документ вручную.")
-        if not any(x in low for x in ["удостовер", "сертификат", "повышени", "обучени"]):
-            notes.append("По тексту не удалось уверенно распознать документ о повышении квалификации.")
-    elif evidence.kind == "education":
-        notes.append("Проверьте ФИО, наименование учреждения, квалификацию и приложение к диплому при необходимости.")
-    elif evidence.kind == "student":
-        if not any(x in low for x in ["олимпиад", "конкурс", "диплом", "приз", "побед"]):
-            notes.append("Не обнаружены типичные слова о достижениях учащихся; проверьте, тот ли это файл.")
-        notes.append("Уточните уровень мероприятия, дату, ФИО учащегося и связь с вашим предметом.")
-    elif evidence.kind == "teacher":
-        notes.append("Проверьте дату, уровень распространения опыта, публикацию/мероприятие и подтверждающие реквизиты.")
-    elif evidence.kind == "retention":
-        notes.append("Проверьте исходные и итоговые числовые показатели, учебные годы и сопоставимость данных.")
+        notes.append(
+            "Текст не обнаружен. Возможно, файл пустой, "
+            "это скан без распознавания или изображение."
+        )
     else:
-        notes.append("Определите, какой критерий аттестации подтверждает этот документ.")
-    if len(text) > 0 and len(text) < 80:
-        notes.append("Извлечено мало текста: возможно, документ неполный или это скан.")
+        if evidence.kind == "training":
+            if re.search(r"72\s*(час|ч\b)", low):
+                notes.append("Найдено упоминание 72 часов. Проверьте даты и программу обучения.")
+            elif re.search(r"час|академ", low):
+                notes.append("Найдены упоминания часов, но сумма 72 часа не подтверждена.")
+            else:
+                notes.append("Не найдено явное количество часов. Проверьте документ вручную.")
+
+            if not any(x in low for x in ["удостовер", "сертификат", "повышени", "обучени"]):
+                notes.append("Не удалось распознать документ о повышении квалификации.")
+
+        elif evidence.kind == "education":
+            notes.append("Проверьте ФИО, учреждение, квалификацию и приложение к диплому.")
+
+        elif evidence.kind == "student":
+            if not any(x in low for x in ["олимпиад", "конкурс", "диплом", "приз", "побед"]):
+                notes.append("Не обнаружены типичные слова о достижениях учащихся.")
+            notes.append("Проверьте уровень мероприятия, дату, ФИО учащегося и связь с предметом.")
+
+        elif evidence.kind == "teacher":
+            notes.append("Проверьте дату, уровень распространения опыта и подтверждающие реквизиты.")
+
+        elif evidence.kind == "retention":
+            notes.append("Проверьте исходные и итоговые показатели и учебные годы.")
+
+        else:
+            notes.append("Определите, какой критерий аттестации подтверждает этот документ.")
+
+        if len(text) < 80:
+            notes.append("Извлечено мало текста. Возможно, документ неполный.")
+
     result = " ".join(notes) if notes else "Требуется ручная проверка."
     return text[:50000], result
+
 
 def case_report(case):
     required = {
