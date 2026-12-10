@@ -75,10 +75,22 @@ def case_detail(request, case_id):
 
                     try:
                         ev.extracted_text, ev.analysis = analyze_document(ev)
-                        ev.save(update_fields=["extracted_text", "analysis"])
+
+                        ev.is_readable = (
+                            bool(ev.extracted_text.strip())
+                            and not ev.extracted_text.startswith("[OCR недоступен")
+                        )
+
+                        ev.save(update_fields=[
+                            "extracted_text",
+                            "analysis",
+                            "is_readable"
+                        ])
+
                     except Exception:
+                        ev.is_readable = False
                         ev.analysis = "Не удалось обработать файл. Проверьте его вручную."
-                        ev.save(update_fields=["analysis"])
+                        ev.save(update_fields=["analysis", "is_readable"])
 
                     return redirect("case_detail", case_id=case.id)
         else:
