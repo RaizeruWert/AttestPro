@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.core.files.storage import default_storage
 from .forms import RegisterForm, CaseForm, EvidenceForm
 from .models import Case, Evidence
-from .analyzer import ALLOWED, MAX_SIZE, analyze_document, case_report
+from .analyzer import ALLOWED, MAX_SIZE, analyze_document, case_report, document_status
 from docx import Document
 
 def home(request): return render(request,"home.html")
@@ -45,6 +45,7 @@ def create_case(request):
             return redirect("case_detail",case_id=case.id)
     else: form=CaseForm()
     return render(request,"case_form.html",{"form":form})
+
 
 @login_required
 def case_detail(request, case_id):
@@ -98,18 +99,25 @@ def case_detail(request, case_id):
 
         required, present, issues = case_report(case)
 
+        documents = case.evidence.all()
+
+        for ev in documents:
+            ev.status = document_status(ev)
+
         return render(request, "detail.html", {
             "case": case,
             "form": form,
             "required": required,
             "present": present,
-            "issues": issues
+            "issues": issues,
+            "documents": documents
         })
 
     except Exception:
         print("ОШИБКА CASE_DETAIL:")
         traceback.print_exc()
         return HttpResponse("Ошибка страницы документов.", status=500)
+
 
 @login_required
 def delete_evidence(request,case_id,evidence_id):
