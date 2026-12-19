@@ -125,38 +125,210 @@ def delete_evidence(request,case_id,evidence_id):
     if request.method=="POST": ev.file.delete(save=False); ev.delete()
     return redirect("case_detail",case_id=case_id)
 
+
 @login_required
-def export_zip(request,case_id):
-    case=get_object_or_404(Case,pk=case_id,owner=request.user)
-    required,present,issues=case_report(case)
-    mem=BytesIO()
-    with ZipFile(mem,"w",ZIP_DEFLATED) as z:
-        z.writestr("00_Отчет/Проверка_комплектности.txt",
-            f"АттестПро — предварительный отчет\nПедагог: {case.teacher_name}\nОрганизация: {case.school}\nКатегория: {case.get_category_display()}\n\n" +
-            "\n".join(issues or ["По базовому чек-листу отсутствующих типов файлов нет."]) +
-            "\n\nПроверка автоматическая и предварительная. Подлинность и юридическую силу документов система не подтверждает.")
-        for ev in case.evidence.all():
-            try: z.write(ev.file.path, f"Доказательства/{ev.get_kind_display()}/{Path(ev.original_name).name}")
-            except Exception: pass
-            z.writestr(f"00_Отчет/Анализ_{ev.id}.txt",f"Файл: {ev.original_name}\nТип: {ev.get_kind_display()}\n\n{ev.analysis}")
-        doc=Document()
-        doc.add_heading("Рабочий макет экспертного заключения",0)
+def export_zip(request, case_id):
+    case = get_object_or_404(
+        Case, pk=case_id, owner=request.user
+    )
+
+    required, present, issues = case_report(case)
+    documents = list(case.evidence.all())
+
+    mem = BytesIO()
+
+    with ZipFile(mem, "w", ZIP_DEFLATED) as z:
+
+        # Формируем текстовый отчёт
+        report = [
+            "АТТЕСТПРО — ПРЕДВАРИТЕЛЬНЫЙ ОТЧЁТ",
+            "",
+            f"Педагог: {case.teacher_name}",
+            f"Организация: {case.school}",
+            f"Должность: {case.position}",
+            f"Предметы: {case.subjects}",
+            f"Категория: {case.get_category_display()}",
+            f"Педагогический стаж: {case.experience_years} лет",
+            "",
+            "1. КОМПЛЕКТНОСТЬ ДОКУМЕНТОВ",
+            ""
+        ]
+
+        for kind, label in required.items():
+            report.append(
+                f"{label}: загружено файлов — {present[kind]}"
+            )
+
+        report.extend([
+            "",
+            "2. РЕЗУЛЬТАТЫ ПРЕДВАРИТЕЛЬНОГО АНАЛИЗА",
+            ""
+        ])
+
+        status_counts = {}
+
+        for ev in documents:
+            status = document_status(ev)
+            status_counts[status] = status_counts.get(status, 0) + 1
+
+            report.extend([
+                f"Файл: {ev.original_name}",
+                f"Раздел: {ev.get_kind_display()}",
+                f"Статус: {status}",
+                f"Результат анализа: {ev.analysis or 'Анализ отсутствует.'}",
+                ""
+            ])
+
+        report.extend([
+            "3. СВОДКА ПО СТАТУСАМ",
+            ""
+        ])
+
+        statuses = [
+            "Загружен",
+            "Текст прочитан",
+            "Найдены признаки",
+            "Требуется ручная проверка"
+        ]
+
+        for status in statuses:
+            report.append(
+                f"{status}: {status_counts.get(status, 0)}"
+            )
+
+        report.extend([
+            "",
+            "4. ЗАМЕЧАНИЯ И ОТСУТСТВУЮЩИЕ МАТЕРИАЛЫ",
+            ""
+        ])
+
+        if issues:
+            report.extend(issues)
+        else:
+            report.append(
+                "По базовому чек-листу отсутствующих типов файлов нет."
+            )
+
+        report.extend([
+            "",
+            "ВАЖНО:",
+            "Проверка является автоматической и предварительной.",
+            "Обнаружение ключевых слов не подтверждает соответствие "
+            "документа требованиям.",
+            "Система не подтверждает подлинность документов "
+            "и не заменяет экспертную оценку."
+        ])
+
+        z.writestr(
+            "00_Отчет/Полный_предварительный_отчет.txt",
+            "\n".join(report)
+        )
+
+        # Добавляем оригиналы документов и отдельные анализы
+        for ev in documents:
+            status = document_status(ev)
+
+            try:
+                z.write(
+                    ev.file.path,
+                    f"Доказательства/{ev.get_kind_display()}/"
+                    f"{Path(ev.original_name).name}"
+                )
+            except Exception:
+                pass
+
+            analysis_report = (
+                f"Файл: {ev.original_name}\n"
+                f"Раздел: {ev.get_kind_display()}\n"
+                f"Статус: {status}\n\n"
+                f"Результат анализа:\n{ev.analysis or 'Анализ отсутствует.'}\n"
+            )
+
+            z.writestr(
+                f"00_Отчет/Анализ_{ev.id}.txt",
+                analysis_report
+            )
+
+        # Создаём рабочий макет экспертного заключения
+        doc = Document()
+        doc.add_heading(
+            "Рабочий макет экспертного заключения", 0
+        )
+
         doc.add_paragraph(f"Педагог: {case.teacher_name}")
         doc.add_paragraph(f"Организация: {case.school}")
         doc.add_paragraph(f"Должность: {case.position}")
         doc.add_paragraph(f"Предметы: {case.subjects}")
-        doc.add_paragraph(f"Заявленная категория: {case.get_category_display()}")
-        doc.add_paragraph("Этот файл — черновик для проверки и заполнения, не официальный бланк.")
-        for ev in case.evidence.all():
-            doc.add_heading(ev.original_name,level=2); doc.add_paragraph(ev.analysis)
-        b=BytesIO(); doc.save(b); z.writestr("Документы/Рабочий_макет_экспертного_заключения.docx",b.getvalue())
-        short=Document(); short.add_heading("Краткая таблица — рабочий макет",0)
-        t=short.add_table(rows=1,cols=3); t.style="Table Grid"
-        for c,v in zip(t.rows[0].cells,["Раздел","Количество файлов","Комментарий"]): c.text=v
-        for k,label in required.items():
-            cells=t.add_row().cells; cells[0].text=label; cells[1].text=str(present[k]); cells[2].text="См. предварительный анализ файлов"
-        b=BytesIO(); short.save(b); z.writestr("Документы/Краткая_таблица_рабочий_макет.docx",b.getvalue())
+        doc.add_paragraph(
+            f"Заявленная категория: {case.get_category_display()}"
+        )
+
+        doc.add_paragraph(
+            "Этот файл — рабочий черновик для проверки и заполнения, "
+            "не официальный бланк."
+        )
+
+        for ev in documents:
+            doc.add_heading(ev.original_name, level=2)
+            doc.add_paragraph(
+                f"Статус: {document_status(ev)}"
+            )
+            doc.add_paragraph(ev.analysis or "Анализ отсутствует.")
+
+        b = BytesIO()
+        doc.save(b)
+
+        z.writestr(
+            "Документы/Рабочий_макет_экспертного_заключения.docx",
+            b.getvalue()
+        )
+
+        # Создаём краткую сводную таблицу
+        short = Document()
+        short.add_heading(
+            "Краткая таблица комплектности", 0
+        )
+
+        table = short.add_table(rows=1, cols=3)
+        table.style = "Table Grid"
+
+        headers = [
+            "Раздел",
+            "Количество файлов",
+            "Замечания"
+        ]
+
+        for cell, value in zip(table.rows[0].cells, headers):
+            cell.text = value
+
+        for kind, label in required.items():
+            cells = table.add_row().cells
+            cells[0].text = label
+            cells[1].text = str(present[kind])
+
+            if present[kind] == 0:
+                cells[2].text = "Файлы отсутствуют"
+            else:
+                cells[2].text = "См. полный предварительный отчёт"
+
+        b = BytesIO()
+        short.save(b)
+
+        z.writestr(
+            "Документы/Краткая_таблица_комплектности.docx",
+            b.getvalue()
+        )
+
     mem.seek(0)
-    response=HttpResponse(mem.getvalue(),content_type="application/zip")
-    response["Content-Disposition"]='attachment; filename="AtestPro_materialy.zip"'
+
+    response = HttpResponse(
+        mem.getvalue(),
+        content_type="application/zip"
+    )
+
+    response["Content-Disposition"] = (
+        'attachment; filename="AtestPro_materialy.zip"'
+    )
+
     return response
+
