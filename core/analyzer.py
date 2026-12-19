@@ -89,19 +89,69 @@ def analyze_document(evidence):
     return text[:50000], result
 
 
+
+def document_status(evidence):
+    """Определяет предварительный статус загруженного документа."""
+
+    if not evidence.extracted_text and not evidence.analysis:
+        return "Загружен"
+
+    if not evidence.is_readable:
+        return "Требуется ручная проверка"
+
+    analysis = evidence.analysis or ""
+
+    if evidence.kind == "training":
+        if (
+            "Найдено упоминание 72 часов" in analysis
+            and "Не удалось распознать документ" not in analysis
+        ):
+            return "Найдены признаки"
+
+    elif evidence.kind == "student":
+        if "Не обнаружены типичные слова" not in analysis:
+            keywords = ["олимпиад", "конкурс", "диплом", "приз", "побед"]
+            text = evidence.extracted_text.lower()
+            if any(word in text for word in keywords):
+                return "Найдены признаки"
+
+    return "Текст прочитан"
+
+
 def case_report(case):
     required = {
-      "education":"Документ об образовании",
-      "training":"Повышение квалификации (суммарно не менее 72 часов за межаттестационный период)",
-      "student":"Достижения учащихся",
-      "teacher":"Профессиональная деятельность",
-      "retention":"Данные о динамике/сохранности контингента",
+        "education": "Документ об образовании",
+        "training": "Повышение квалификации",
+        "student": "Достижения учащихся",
+        "teacher": "Профессиональная деятельность",
+        "retention": "Данные о динамике/сохранности контингента",
     }
-    present = {k: case.evidence.filter(kind=k).count() for k in required}
+
+    present = {}
     issues = []
-    for k, label in required.items():
-        if not present[k]: issues.append(f"Нет загруженных файлов: {label}.")
-    minimum = {"second":3,"first":5,"highest":7}[case.category]
+
+    for kind, label in required.items():
+        files = list(case.evidence.filter(kind=kind))
+        present[kind] = len(files)
+
+        if not files:
+            issues.append(f"Нет загруженных файлов: {label}.")
+            continue
+
+        unreadable = sum(1 for ev in files if not ev.is_readable)
+
+        if unreadable:
+            issues.append(
+                f"{label}: {unreadable} файл(ов) требуют ручной проверки."
+            )
+
+    minimum = {"second": 3, "first": 5, "highest": 7}[case.category]
+
     if case.experience_years < minimum:
-        issues.append(f"Стаж {case.experience_years} лет; ориентир минимального стажа для выбранной категории — {minimum} лет. Проверьте актуальную редакцию нормативных требований.")
+        issues.append(
+            f"Стаж {case.experience_years} лет; ориентир минимального стажа "
+            f"для выбранной категории — {minimum} лет. "
+            "Проверьте актуальную редакцию нормативных требований."
+        )
+
     return required, present, issues
