@@ -11,7 +11,16 @@ from django.shortcuts import render, redirect, get_object_or_404
 
 from .forms import RegisterForm, CaseForm, EvidenceForm
 from .models import Case, Evidence
-from .analyzer import ALLOWED, MAX_SIZE, analyze_document, case_report, document_status
+from .analyzer import (
+    ALLOWED,
+    MAX_SIZE,
+    analyze_document,
+    case_report,
+    document_status,
+    STATUS_OK,
+    STATUS_MANUAL,
+    STATUS_FAIL,
+)
 
 from docx import Document
 
@@ -130,6 +139,7 @@ def case_detail(request, case_id):
                     except Exception:
                         ev.is_readable = False
                         ev.analysis = (
+                            f"{STATUS_MANUAL}. "
                             "Не удалось обработать файл. "
                             "Требуется ручная проверка."
                         )
@@ -222,17 +232,44 @@ def export_zip(request, case_id):
                 f"Раздел «{label}»: не загружено ни одного файла."
             )
 
-    # Проверяем документы с отрицательным результатом анализа
+    # Проверяем результаты анализа
     for ev in documents:
         status = document_status(ev)
 
-        if status == "Не обнаружены необходимые признаки":
+        if status == STATUS_FAIL:
             errors.append(
                 f"Файл «{ev.original_name}»: "
                 f"{ev.analysis or 'Не обнаружены необходимые признаки.'}"
             )
 
-    # При наличии ошибок ZIP не создаётся
+    # Проверяем доступность оригиналов до создания ZIP
+    file_data = {}
+
+    for ev in documents:
+        try:
+            ev.file.open("rb")
+            content = ev.file.read()
+            ev.file.close()
+
+            if not content:
+                errors.append(
+                    f"Файл «{ev.original_name}» пуст или недоступен."
+                )
+            else:
+                file_data[ev.id] = content
+
+        except Exception:
+            try:
+                ev.file.close()
+            except Exception:
+                pass
+
+            errors.append(
+                f"Не удалось прочитать оригинал файла "
+                f"«{ev.original_name}»."
+            )
+
+    # Если есть хотя бы одна ошибка, архив не создаётся
     if errors:
         error_text = (
             "Невозможно сформировать ZIP-пакет.\n\n"
@@ -321,7 +358,7 @@ def export_zip(request, case_id):
 
         manual_documents = [
             ev for ev in documents
-            if document_status(ev) == "Требуется ручная проверка"
+            if document_status(ev) == STATUS_MANUAL
         ]
 
         report.extend([
@@ -356,28 +393,16 @@ def export_zip(request, case_id):
             "\n".join(report)
         )
 
-        # Оригиналы документов и отдельные результаты анализа
+        # Добавляем оригиналы и отдельные результаты анализа
         for ev in documents:
             status = document_status(ev)
 
             file_name = Path(ev.original_name).name
 
-            try:
-                ev.file.open("rb")
-                file_data = ev.file.read()
-                ev.file.close()
-
-                z.writestr(
-                    f"Доказательства/{ev.get_kind_display()}/{file_name}",
-                    file_data
-                )
-
-            except Exception:
-                messages.warning(
-                    request,
-                    f"Не удалось добавить оригинал файла "
-                    f"«{ev.original_name}» в ZIP."
-                )
+            z.writestr(
+                f"Доказательства/{ev.get_kind_display()}/{file_name}",
+                file_data[ev.id]
+            )
 
             analysis_report = (
                 f"Файл: {ev.original_name}\n"
