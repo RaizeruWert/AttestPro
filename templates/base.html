@@ -1,1 +1,48 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>АттестПро</title><link rel="stylesheet" href="/static/site.css"></head><body><header><a href="/">АттестПро</a><nav>{% if user.is_authenticated %}<a href="/dashboard/">Кабинет</a><form action="/logout/" method="post">{% csrf_token %}<button>Выйти</button></form>{% else %}<a href="/login/">Войти</a><a href="/register/">Регистрация</a>{% endif %}</nav></header><main>{% for message in messages %}<p class="notice">{{ message }}</p>{% endfor %}{% block content %}{% endblock %}</main><footer>Предварительный помощник по подготовке материалов аттестации педагогов</footer></body></html>
+
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>АттестПро</title>
+    <link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+
+    <header>
+        <a href="/">АттестПро</a>
+
+        <nav>
+            {% if user.is_authenticated %}
+                <a href="/dashboard/">Кабинет</a>
+
+                <form action="/logout/" method="post">
+                    {% csrf_token %}
+                    <button>Выйти</button>
+                </form>
+            {% else %}
+                <a href="/login/">Войти</a>
+                <a href="/register/">Регистрация</a>
+            {% endif %}
+        </nav>
+    </header>
+
+    <main>
+        {% if messages %}
+            {% for message in messages %}
+                <p class="notice {{ message.tags }}">
+                    {{ message|linebreaksbr }}
+                </p>
+            {% endfor %}
+        {% endif %}
+
+        {% block content %}
+        {% endblock %}
+    </main>
+
+    <footer>
+        Предварительный помощник по подготовке материалов аттестации педагогов
+    </footer>
+
+</body>
+</html>
