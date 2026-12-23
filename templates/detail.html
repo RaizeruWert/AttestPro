@@ -1,8 +1,78 @@
-
 {% extends "base.html" %}
 {% load custom %}
 
 {% block content %}
+
+<style>
+.performance-form {
+    width: 100%;
+    max-width: 720px;
+    margin: 20px 0;
+}
+
+.performance-form .field {
+    display: block;
+    width: 100%;
+    margin-bottom: 18px;
+}
+
+.performance-form label {
+    display: block !important;
+    width: 100%;
+    margin-bottom: 7px;
+    font-weight: 600;
+}
+
+.performance-form input,
+.performance-form select,
+.performance-form textarea {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0;
+    box-sizing: border-box !important;
+    padding: 11px;
+    border: 1px solid #cbd0da;
+    border-radius: 8px;
+    font-size: 16px;
+    background: white;
+}
+
+.performance-form textarea {
+    min-height: 90px;
+}
+
+.performance-form .errorlist {
+    color: #bd2525;
+    padding-left: 20px;
+}
+
+.performance-form [hidden] {
+    display: none !important;
+}
+
+.performance-form button {
+    width: 100%;
+    max-width: 300px;
+    padding: 13px;
+    border: none;
+    border-radius: 8px;
+    background: #2864ad;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+@media (max-width: 600px) {
+    .performance-form {
+        max-width: 100%;
+    }
+
+    .performance-form button {
+        max-width: 100%;
+    }
+}
+</style>
 
 <h1>{{ case.teacher_name }}</h1>
 
@@ -41,159 +111,324 @@
 <h2>Показатели профессиональной деятельности</h2>
 
 <p>
-    Выберите вид показателя. Форма автоматически покажет
-    только поля, относящиеся к выбранному виду деятельности.
+    Выберите вид показателя. Форма покажет только поля,
+    относящиеся к выбранному виду деятельности.
 </p>
 
 <form method="post"
       action="/case/{{ case.id }}/indicators/add/"
-      id="performance-form">
+      id="performance-form"
+      class="performance-form">
 
     {% csrf_token %}
 
-    {{ performance_form.kind.as_field_group }}
-    {{ performance_form.academic_year.as_field_group }}
-    {{ performance_form.level.as_field_group }}
+    {{ performance_form.non_field_errors }}
 
-    {{ performance_form.title.as_field_group }}
-
-    <div data-fields="subject_or_form success_rate quality_rate">
-        {{ performance_form.subject_or_form.as_field_group }}
-        {{ performance_form.success_rate.as_field_group }}
-        {{ performance_form.quality_rate.as_field_group }}
+    <div class="field">
+        {{ performance_form.kind.label_tag }}
+        {{ performance_form.kind }}
+        {{ performance_form.kind.errors }}
     </div>
 
-    <div data-fields="participants_count winners_count">
-        {{ performance_form.participants_count.as_field_group }}
-        {{ performance_form.winners_count.as_field_group }}
+    <div class="field">
+        {{ performance_form.academic_year.label_tag }}
+        {{ performance_form.academic_year }}
+        {{ performance_form.academic_year.errors }}
     </div>
 
-    <div data-fields="presentations_count">
-        {{ performance_form.presentations_count.as_field_group }}
+    <div class="field" data-field="level" hidden>
+        {{ performance_form.level.label_tag }}
+        {{ performance_form.level }}
+        {{ performance_form.level.errors }}
     </div>
 
-    <div data-fields="meetings_count">
-        {{ performance_form.meetings_count.as_field_group }}
+    <div class="field" data-field="title" hidden>
+        {{ performance_form.title.label_tag }}
+        {{ performance_form.title }}
+        {{ performance_form.title.errors }}
     </div>
 
-    <div data-fields="people_count">
-        {{ performance_form.people_count.as_field_group }}
+    <div class="field" data-field="subject_or_form" hidden>
+        {{ performance_form.subject_or_form.label_tag }}
+        {{ performance_form.subject_or_form }}
+        {{ performance_form.subject_or_form.errors }}
     </div>
 
-    <div data-fields="event_date venue">
-        {{ performance_form.event_date.as_field_group }}
-        {{ performance_form.venue.as_field_group }}
+    <div class="field" data-field="success_rate" hidden>
+        {{ performance_form.success_rate.label_tag }}
+        {{ performance_form.success_rate }}
+        {{ performance_form.success_rate.errors }}
     </div>
 
-    <div data-fields="participation_format">
-        {{ performance_form.participation_format.as_field_group }}
+    <div class="field" data-field="quality_rate" hidden>
+        {{ performance_form.quality_rate.label_tag }}
+        {{ performance_form.quality_rate }}
+        {{ performance_form.quality_rate.errors }}
     </div>
 
-    <div data-fields="objectives">
-        {{ performance_form.objectives.as_field_group }}
+    <div class="field" data-field="participants_count" hidden>
+        {{ performance_form.participants_count.label_tag }}
+        {{ performance_form.participants_count }}
+        {{ performance_form.participants_count.errors }}
     </div>
 
-    <div data-fields="result">
-        {{ performance_form.result.as_field_group }}
+    <div class="field" data-field="winners_count" hidden>
+        {{ performance_form.winners_count.label_tag }}
+        {{ performance_form.winners_count }}
+        {{ performance_form.winners_count.errors }}
     </div>
 
-    <div data-fields="bibliographic_data volume coauthors">
-        {{ performance_form.bibliographic_data.as_field_group }}
-        {{ performance_form.volume.as_field_group }}
-        {{ performance_form.coauthors.as_field_group }}
+    <div class="field" data-field="presentations_count" hidden>
+        {{ performance_form.presentations_count.label_tag }}
+        {{ performance_form.presentations_count }}
+        {{ performance_form.presentations_count.errors }}
     </div>
 
-    <div data-fields="notes">
-        {{ performance_form.notes.as_field_group }}
+    <div class="field" data-field="meetings_count" hidden>
+        {{ performance_form.meetings_count.label_tag }}
+        {{ performance_form.meetings_count }}
+        {{ performance_form.meetings_count.errors }}
+    </div>
+
+    <div class="field" data-field="people_count" hidden>
+        {{ performance_form.people_count.label_tag }}
+        {{ performance_form.people_count }}
+        {{ performance_form.people_count.errors }}
+    </div>
+
+    <div class="field" data-field="event_date" hidden>
+        {{ performance_form.event_date.label_tag }}
+        {{ performance_form.event_date }}
+        {{ performance_form.event_date.errors }}
+    </div>
+
+    <div class="field" data-field="venue" hidden>
+        {{ performance_form.venue.label_tag }}
+        {{ performance_form.venue }}
+        {{ performance_form.venue.errors }}
+    </div>
+
+    <div class="field" data-field="participation_format" hidden>
+        {{ performance_form.participation_format.label_tag }}
+        {{ performance_form.participation_format }}
+        {{ performance_form.participation_format.errors }}
+    </div>
+
+    <div class="field" data-field="objectives" hidden>
+        {{ performance_form.objectives.label_tag }}
+        {{ performance_form.objectives }}
+        {{ performance_form.objectives.errors }}
+    </div>
+
+    <div class="field" data-field="result" hidden>
+        {{ performance_form.result.label_tag }}
+        {{ performance_form.result }}
+        {{ performance_form.result.errors }}
+    </div>
+
+    <div class="field" data-field="bibliographic_data" hidden>
+        {{ performance_form.bibliographic_data.label_tag }}
+        {{ performance_form.bibliographic_data }}
+        {{ performance_form.bibliographic_data.errors }}
+    </div>
+
+    <div class="field" data-field="volume" hidden>
+        {{ performance_form.volume.label_tag }}
+        {{ performance_form.volume }}
+        {{ performance_form.volume.errors }}
+    </div>
+
+    <div class="field" data-field="coauthors" hidden>
+        {{ performance_form.coauthors.label_tag }}
+        {{ performance_form.coauthors }}
+        {{ performance_form.coauthors.errors }}
+    </div>
+
+    <div class="field" data-field="notes" hidden>
+        {{ performance_form.notes.label_tag }}
+        {{ performance_form.notes }}
+        {{ performance_form.notes.errors }}
     </div>
 
     <button type="submit">
         Добавить показатель
     </button>
+
 </form>
 
 <script>
 document.addEventListener("DOMContentLoaded", function () {
-    const kind = document.getElementById("id_kind");
+
     const form = document.getElementById("performance-form");
 
-    if (!kind || !form) return;
+    if (!form) {
+        return;
+    }
 
-    const groups = form.querySelectorAll("[data-fields]");
+    const kind = form.querySelector("#id_kind");
+
+    if (!kind) {
+        return;
+    }
 
     const rules = {
+
         ege: [
-            "subject_or_form", "success_rate", "quality_rate", "result"
+            "level",
+            "title",
+            "subject_or_form",
+            "success_rate",
+            "quality_rate",
+            "result"
         ],
+
         gia: [
-            "subject_or_form", "success_rate", "quality_rate", "result"
+            "level",
+            "title",
+            "subject_or_form",
+            "success_rate",
+            "quality_rate",
+            "result"
         ],
+
         dpr: [
-            "subject_or_form", "success_rate", "quality_rate", "result"
+            "level",
+            "title",
+            "subject_or_form",
+            "success_rate",
+            "quality_rate",
+            "result"
         ],
+
         internal_control: [
-            "subject_or_form", "success_rate", "quality_rate", "result"
+            "title",
+            "subject_or_form",
+            "success_rate",
+            "quality_rate",
+            "result"
         ],
+
         olympiad: [
-            "participants_count", "winners_count", "result"
+            "level",
+            "title",
+            "participants_count",
+            "winners_count",
+            "result"
         ],
+
         iou: [
-            "participants_count", "winners_count", "result"
+            "level",
+            "title",
+            "participants_count",
+            "winners_count",
+            "result"
         ],
+
         contest: [
-            "participants_count", "winners_count", "event_date",
-            "venue", "result"
+            "level",
+            "title",
+            "participants_count",
+            "winners_count",
+            "event_date",
+            "venue",
+            "result"
         ],
+
         organized_event: [
-            "participants_count", "event_date", "venue",
-            "objectives", "result"
+            "level",
+            "title",
+            "participants_count",
+            "event_date",
+            "venue",
+            "objectives",
+            "result"
         ],
+
         professional_event: [
-            "presentations_count", "event_date", "venue",
-            "participation_format", "result"
+            "level",
+            "title",
+            "presentations_count",
+            "event_date",
+            "venue",
+            "participation_format",
+            "result"
         ],
+
         association: [
-            "meetings_count", "result"
+            "level",
+            "title",
+            "meetings_count",
+            "result"
         ],
+
         professional_contest: [
-            "event_date", "venue", "result"
+            "level",
+            "title",
+            "event_date",
+            "venue",
+            "result"
         ],
+
         mentoring: [
-            "people_count", "result"
+            "title",
+            "people_count",
+            "result"
         ],
+
         publication: [
-            "bibliographic_data", "volume", "coauthors", "result"
+            "title",
+            "bibliographic_data",
+            "volume",
+            "coauthors",
+            "result"
         ],
+
         other: [
-            "subject_or_form", "participants_count", "event_date",
-            "venue", "objectives", "participation_format", "result",
-            "bibliographic_data", "volume", "coauthors", "notes"
+            "level",
+            "title",
+            "subject_or_form",
+            "participants_count",
+            "event_date",
+            "venue",
+            "participation_format",
+            "objectives",
+            "result",
+            "bibliographic_data",
+            "volume",
+            "coauthors",
+            "notes"
         ]
     };
 
     function updateFields() {
-        const selected = kind.value;
-        const visibleFields = rules[selected] || [];
 
-        groups.forEach(function (group) {
-            const fields = group.dataset.fields.split(" ");
-            const show = fields.some(function (field) {
-                return visibleFields.includes(field);
-            });
+        const selectedKind = kind.value;
+        const visibleFields = rules[selectedKind] || [];
 
-            group.hidden = !show;
+        const allFields = form.querySelectorAll("[data-field]");
+
+        allFields.forEach(function (field) {
+
+            const name = field.dataset.field;
+
+            field.hidden = !visibleFields.includes(name);
+
         });
     }
 
     kind.addEventListener("change", updateFields);
+
     updateFields();
+
 });
 </script>
 
 <h3>Добавленные показатели</h3>
 
 {% for record in performance_records %}
+
     <article>
+
         <h4>{{ record.get_kind_display }}</h4>
 
         <p>
@@ -282,14 +517,21 @@ document.addEventListener("DOMContentLoaded", function () {
 
         <form method="post"
               action="/case/{{ case.id }}/indicators/delete/{{ record.id }}/">
+
             {% csrf_token %}
+
             <button type="submit" class="danger">
                 Удалить показатель
             </button>
+
         </form>
+
     </article>
+
 {% empty %}
+
     <p>Показатели пока не добавлены.</p>
+
 {% endfor %}
 
 <hr>
@@ -297,15 +539,23 @@ document.addEventListener("DOMContentLoaded", function () {
 <h2>Загрузить доказательство</h2>
 
 <form method="post" enctype="multipart/form-data">
+
     {% csrf_token %}
+
     {{ form.as_p }}
-    <button type="submit">Загрузить и проверить</button>
+
+    <button type="submit">
+        Загрузить и проверить
+    </button>
+
 </form>
 
 <h2>Загруженные документы</h2>
 
 {% for e in documents %}
+
     <article>
+
         <b>{{ e.original_name }}</b>
         — {{ e.get_kind_display }}
 
@@ -317,12 +567,21 @@ document.addEventListener("DOMContentLoaded", function () {
 
         <form method="post"
               action="/case/{{ case.id }}/delete/{{ e.id }}/">
+
             {% csrf_token %}
-            <button class="danger">Удалить</button>
+
+            <button class="danger">
+                Удалить
+            </button>
+
         </form>
+
     </article>
+
 {% empty %}
+
     <p>Документы ещё не загружены.</p>
+
 {% endfor %}
 
 {% endblock %}
