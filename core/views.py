@@ -9,8 +9,13 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 
-from .forms import RegisterForm, CaseForm, EvidenceForm
-from .models import Case, Evidence
+from .forms import (
+    RegisterForm,
+    CaseForm,
+    EvidenceForm,
+    PerformanceRecordForm,
+)
+from .models import Case, Evidence, PerformanceRecord
 from .analyzer import (
     ALLOWED,
     MAX_SIZE,
@@ -532,3 +537,63 @@ def export_zip(request, case_id):
     )
 
     return response
+
+@login_required
+def add_performance_record(request, case_id):
+    case = get_object_or_404(
+        Case,
+        pk=case_id,
+        owner=request.user
+    )
+
+    if request.method == "POST":
+        form = PerformanceRecordForm(request.POST)
+
+        if form.is_valid():
+            record = form.save(commit=False)
+            record.case = case
+            record.save()
+
+            messages.success(
+                request,
+                "Показатель профессиональной деятельности добавлен."
+            )
+
+            return redirect(
+                "case_detail",
+                case_id=case.id
+            )
+
+        messages.error(
+            request,
+            "Проверьте правильность заполнения формы."
+        )
+
+    return redirect(
+        "case_detail",
+        case_id=case.id
+    )
+
+
+@login_required
+def delete_performance_record(request, case_id, record_id):
+    record = get_object_or_404(
+        PerformanceRecord,
+        pk=record_id,
+        case__id=case_id,
+        case__owner=request.user
+    )
+
+    if request.method == "POST":
+        record.delete()
+
+        messages.success(
+            request,
+            "Показатель удалён."
+        )
+
+    return redirect(
+        "case_detail",
+        case_id=case_id
+    )
+
