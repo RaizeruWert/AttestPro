@@ -42,6 +42,11 @@ class EvidenceForm(forms.ModelForm):
 class PerformanceRecordForm(forms.ModelForm):
     class Meta:
         model = PerformanceRecord
+        labels = {
+            "kind": "Вид показателя",
+            "academic_year": "Учебный год",
+            "level": "Уровень",
+        }
 
         fields = (
             "kind",
