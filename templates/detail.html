@@ -16,6 +16,8 @@
     Скачать ZIP-пакет
 </a>
 
+<hr>
+
 <h2>Чек-лист комплектности</h2>
 
 <ul>
@@ -34,12 +36,137 @@
     <p>По базовому чек-листу отсутствующих типов документов нет.</p>
 {% endfor %}
 
+<hr>
+
+<h2>Показатели профессиональной деятельности</h2>
+
+<p>
+    Внесите сведения о результатах работы педагога
+    за соответствующие учебные годы. Эти данные
+    предназначены для подготовки аттестационных документов.
+</p>
+
+<form method="post"
+      action="/case/{{ case.id }}/indicators/add/">
+    {% csrf_token %}
+
+    {{ performance_form.as_p }}
+
+    <button type="submit">
+        Добавить показатель
+    </button>
+</form>
+
+<h3>Добавленные показатели</h3>
+
+{% for record in performance_records %}
+    <article>
+        <h4>{{ record.get_kind_display }}</h4>
+
+        <p>
+            <strong>Учебный год:</strong>
+            {{ record.get_academic_year_display }}
+        </p>
+
+        {% if record.level %}
+            <p>
+                <strong>Уровень:</strong>
+                {{ record.get_level_display }}
+            </p>
+        {% endif %}
+
+        {% if record.title %}
+            <p><strong>Название:</strong> {{ record.title }}</p>
+        {% endif %}
+
+        {% if record.subject_or_form %}
+            <p><strong>Предмет или форма:</strong> {{ record.subject_or_form }}</p>
+        {% endif %}
+
+        {% if record.success_rate != None %}
+            <p><strong>Успеваемость:</strong> {{ record.success_rate }}%</p>
+        {% endif %}
+
+        {% if record.quality_rate != None %}
+            <p><strong>Качество знаний:</strong> {{ record.quality_rate }}%</p>
+        {% endif %}
+
+        {% if record.participants_count != None %}
+            <p><strong>Участники:</strong> {{ record.participants_count }}</p>
+        {% endif %}
+
+        {% if record.winners_count != None %}
+            <p><strong>Победители и призёры:</strong> {{ record.winners_count }}</p>
+        {% endif %}
+
+        {% if record.presentations_count != None %}
+            <p><strong>Выступления:</strong> {{ record.presentations_count }}</p>
+        {% endif %}
+
+        {% if record.meetings_count != None %}
+            <p><strong>Заседания:</strong> {{ record.meetings_count }}</p>
+        {% endif %}
+
+        {% if record.people_count != None %}
+            <p><strong>Количество человек:</strong> {{ record.people_count }}</p>
+        {% endif %}
+
+        {% if record.event_date %}
+            <p><strong>Дата:</strong> {{ record.event_date }}</p>
+        {% endif %}
+
+        {% if record.venue %}
+            <p><strong>Место проведения:</strong> {{ record.venue }}</p>
+        {% endif %}
+
+        {% if record.participation_format %}
+            <p><strong>Форма участия:</strong> {{ record.participation_format }}</p>
+        {% endif %}
+
+        {% if record.objectives %}
+            <p><strong>Цели и задачи:</strong> {{ record.objectives }}</p>
+        {% endif %}
+
+        {% if record.result %}
+            <p><strong>Результат:</strong> {{ record.result }}</p>
+        {% endif %}
+
+        {% if record.bibliographic_data %}
+            <p><strong>Библиографические данные:</strong> {{ record.bibliographic_data }}</p>
+        {% endif %}
+
+        {% if record.volume %}
+            <p><strong>Объём:</strong> {{ record.volume }}</p>
+        {% endif %}
+
+        {% if record.coauthors %}
+            <p><strong>Соавторы:</strong> {{ record.coauthors }}</p>
+        {% endif %}
+
+        {% if record.notes %}
+            <p><strong>Дополнительные сведения:</strong> {{ record.notes }}</p>
+        {% endif %}
+
+        <form method="post"
+              action="/case/{{ case.id }}/indicators/delete/{{ record.id }}/">
+            {% csrf_token %}
+            <button type="submit" class="danger">
+                Удалить показатель
+            </button>
+        </form>
+    </article>
+{% empty %}
+    <p>Показатели пока не добавлены.</p>
+{% endfor %}
+
+<hr>
+
 <h2>Загрузить доказательство</h2>
 
 <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
     {{ form.as_p }}
-    <button>Загрузить и проверить</button>
+    <button type="submit">Загрузить и проверить</button>
 </form>
 
 <h2>Загруженные документы</h2>
@@ -50,8 +177,8 @@
         — {{ e.get_kind_display }}
 
         <p>
-    <strong>Статус:</strong> {{ e.status }}
-</p>
+            <strong>Статус:</strong> {{ e.status }}
+        </p>
 
         <p>{{ e.analysis }}</p>
 
