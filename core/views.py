@@ -15,7 +15,9 @@ from .forms import (
     EvidenceForm,
     PerformanceRecordForm,
 )
+
 from .models import Case, Evidence, PerformanceRecord
+
 from .analyzer import (
     ALLOWED,
     MAX_SIZE,
@@ -163,7 +165,6 @@ def case_detail(request, case_id):
                         "case_detail",
                         case_id=case.id
                     )
-
         else:
             form = EvidenceForm()
 
@@ -174,13 +175,18 @@ def case_detail(request, case_id):
         for ev in documents:
             ev.status = document_status(ev)
 
+        performance_form = PerformanceRecordForm()
+        performance_records = case.performance_records.all()
+
         return render(request, "detail.html", {
             "case": case,
             "form": form,
             "required": required,
             "present": present,
             "issues": issues,
-            "documents": documents
+            "documents": documents,
+            "performance_form": performance_form,
+            "performance_records": performance_records
         })
 
     except Exception:
@@ -538,6 +544,7 @@ def export_zip(request, case_id):
 
     return response
 
+
 @login_required
 def add_performance_record(request, case_id):
     case = get_object_or_404(
@@ -546,33 +553,46 @@ def add_performance_record(request, case_id):
         owner=request.user
     )
 
-    if request.method == "POST":
-        form = PerformanceRecordForm(request.POST)
-
-        if form.is_valid():
-            record = form.save(commit=False)
-            record.case = case
-            record.save()
-
-            messages.success(
-                request,
-                "Показатель профессиональной деятельности добавлен."
-            )
-
-            return redirect(
-                "case_detail",
-                case_id=case.id
-            )
-
-        messages.error(
-            request,
-            "Проверьте правильность заполнения формы."
+    if request.method != "POST":
+        return redirect(
+            "case_detail",
+            case_id=case.id
         )
 
-    return redirect(
-        "case_detail",
-        case_id=case.id
-    )
+    form = PerformanceRecordForm(request.POST)
+
+    if form.is_valid():
+        record = form.save(commit=False)
+        record.case = case
+        record.save()
+
+        messages.success(
+            request,
+            "Показатель профессиональной деятельности добавлен."
+        )
+
+        return redirect(
+            "case_detail",
+            case_id=case.id
+        )
+
+    required, present, issues = case_report(case)
+
+    documents = case.evidence.all()
+
+    for ev in documents:
+        ev.status = document_status(ev)
+
+    return render(request, "detail.html", {
+        "case": case,
+        "form": EvidenceForm(),
+        "required": required,
+        "present": present,
+        "issues": issues,
+        "documents": documents,
+        "performance_form": form,
+        "performance_records": case.performance_records.all()
+    })
 
 
 @login_required
@@ -596,4 +616,3 @@ def delete_performance_record(request, case_id, record_id):
         "case_detail",
         case_id=case_id
     )
-
