@@ -24,12 +24,14 @@ from .analyzer import (
     analyze_document,
     case_report,
     document_status,
-    STATUS_OK,
     STATUS_MANUAL,
     STATUS_FAIL,
 )
 
-from docx import Document
+from .document_generator import (
+    fill_expert_document,
+    fill_short_document,
+)
 
 
 def home(request):
@@ -236,14 +238,14 @@ def export_zip(request, case_id):
 
     errors = []
 
-    # Проверяем наличие обязательных разделов
+    # Проверка обязательных разделов
     for kind, label in required.items():
         if present[kind] == 0:
             errors.append(
                 f"Раздел «{label}»: не загружено ни одного файла."
             )
 
-    # Проверяем результаты анализа
+    # Проверка результатов анализа
     for ev in documents:
         status = document_status(ev)
 
@@ -253,7 +255,7 @@ def export_zip(request, case_id):
                 f"{ev.analysis or 'Не обнаружены необходимые признаки.'}"
             )
 
-    # Проверяем доступность оригиналов до создания ZIP
+    # Проверка доступности оригиналов
     file_data = {}
 
     for ev in documents:
@@ -280,7 +282,7 @@ def export_zip(request, case_id):
                 f"«{ev.original_name}»."
             )
 
-    # Если есть хотя бы одна ошибка, архив не создаётся
+    # При наличии ошибок ZIP не создаётся
     if errors:
         error_text = (
             "Невозможно сформировать ZIP-пакет.\n\n"
@@ -404,10 +406,9 @@ def export_zip(request, case_id):
             "\n".join(report)
         )
 
-        # Добавляем оригиналы и отдельные результаты анализа
+        # Оригиналы доказательств и результаты анализа
         for ev in documents:
             status = document_status(ev)
-
             file_name = Path(ev.original_name).name
 
             z.writestr(
@@ -428,107 +429,19 @@ def export_zip(request, case_id):
                 analysis_report
             )
 
-        # Рабочий макет экспертного заключения
-        doc = Document()
-
-        doc.add_heading(
-            "Рабочий макет экспертного заключения",
-            0
-        )
-
-        doc.add_paragraph(
-            f"Педагог: {case.teacher_name}"
-        )
-
-        doc.add_paragraph(
-            f"Организация: {case.school}"
-        )
-
-        doc.add_paragraph(
-            f"Должность: {case.position}"
-        )
-
-        doc.add_paragraph(
-            f"Предметы: {case.subjects}"
-        )
-
-        doc.add_paragraph(
-            f"Заявленная категория: {case.get_category_display()}"
-        )
-
-        doc.add_paragraph(
-            "Этот файл — рабочий черновик для проверки "
-            "и заполнения, не официальный бланк."
-        )
-
-        for ev in documents:
-            doc.add_heading(
-                ev.original_name,
-                level=2
-            )
-
-            doc.add_paragraph(
-                f"Статус: {document_status(ev)}"
-            )
-
-            doc.add_paragraph(
-                ev.analysis or "Анализ отсутствует."
-            )
-
-        b = BytesIO()
-        doc.save(b)
+        # Генерация документов
+        expert_document = fill_expert_document(case)
 
         z.writestr(
-            "Документы/Рабочий_макет_экспертного_заключения.docx",
-            b.getvalue()
+            "Документы/Экспертное_заключение.docx",
+            expert_document
         )
 
-        # Краткая таблица комплектности
-        short = Document()
-
-        short.add_heading(
-            "Краткая таблица комплектности",
-            0
-        )
-
-        table = short.add_table(
-            rows=1,
-            cols=3
-        )
-
-        table.style = "Table Grid"
-
-        headers = [
-            "Раздел",
-            "Количество файлов",
-            "Замечания"
-        ]
-
-        for cell, value in zip(
-            table.rows[0].cells,
-            headers
-        ):
-            cell.text = value
-
-        for kind, label in required.items():
-            cells = table.add_row().cells
-
-            cells[0].text = label
-            cells[1].text = str(present[kind])
-
-            if present[kind] == 0:
-                cells[2].text = "Файлы отсутствуют"
-            else:
-                cells[2].text = (
-                    "См. полный предварительный отчёт"
-                )
-
-        b = BytesIO()
-        short.save(b)
+        short_document = fill_short_document(case)
 
         z.writestr(
-            "Документы/Краткая_таблица_комплектности.docx",
-            b.getvalue()
+            "Документы/Краткая_информация.docx",
+            short_document
         )
 
     mem.seek(0)
