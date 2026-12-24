@@ -5,7 +5,10 @@ from docx import Document
 from docx.shared import Cm, Pt
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.section import WD_ORIENT
-from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
+from docx.enum.table import (
+    WD_TABLE_ALIGNMENT,
+    WD_CELL_VERTICAL_ALIGNMENT,
+)
 
 
 YEARS = [
@@ -43,8 +46,10 @@ KIND_NAMES = {
 
 def value(obj, field):
     result = getattr(obj, field, "")
+
     if result is None:
         return ""
+
     return str(result).strip()
 
 
@@ -53,15 +58,8 @@ def records_for(case):
         case.performance_records.all().order_by(
             "academic_year",
             "created_at",
-            "id"
+            "id",
         )
-    )
-
-
-def display_kind(record):
-    return KIND_NAMES.get(
-        record.kind,
-        value(record, "kind")
     )
 
 
@@ -85,13 +83,11 @@ def prepare_document(document, landscape=False):
     section.left_margin = Cm(1.5)
     section.right_margin = Cm(1.5)
 
-    styles = document.styles
-
-    styles["Normal"].font.name = "Times New Roman"
-    styles["Normal"].font.size = Pt(9)
+    document.styles["Normal"].font.name = "Times New Roman"
+    document.styles["Normal"].font.size = Pt(9)
 
     for style_name in ("Title", "Heading 1", "Heading 2"):
-        styles[style_name].font.name = "Times New Roman"
+        document.styles[style_name].font.name = "Times New Roman"
 
     return document
 
@@ -143,7 +139,7 @@ def append_cell(cell, text):
 def make_table(document, rows, columns, headers=None):
     table = document.add_table(
         rows=rows,
-        cols=columns
+        cols=columns,
     )
 
     table.style = "Table Grid"
@@ -152,10 +148,7 @@ def make_table(document, rows, columns, headers=None):
 
     if headers:
         for index, header in enumerate(headers):
-            set_cell(
-                table.rows[0].cells[index],
-                header
-            )
+            set_cell(table.rows[0].cells[index], header)
 
     return table
 
@@ -164,6 +157,7 @@ def save_document(document):
     buffer = BytesIO()
     document.save(buffer)
     buffer.seek(0)
+
     return buffer.getvalue()
 
 
@@ -190,7 +184,7 @@ def format_monitoring(record):
 
     if value(record, "quality_rate"):
         result.append(
-            f"Качество: {value(record, 'quality_rate')}%"
+            f"Качество знаний: {value(record, 'quality_rate')}%"
         )
 
     if value(record, "participants_count"):
@@ -220,21 +214,15 @@ def format_event(record):
         level_name(record),
         value(record, "event_date"),
         value(record, "venue"),
+        value(record, "participation_format"),
         value(record, "result"),
         value(record, "notes"),
     ]
 
-    return "; ".join(
-        part for part in parts if part
-    )
+    return "; ".join(part for part in parts if part)
 
 
 def fill_simple_year_table(table, records, kinds):
-    """
-    Таблица: показатель + пять учебных лет.
-    Для каждого вида показателя предусмотрена отдельная строка.
-    """
-
     row_by_kind = {
         kind: index + 1
         for index, kind in enumerate(kinds)
@@ -243,7 +231,7 @@ def fill_simple_year_table(table, records, kinds):
     for kind, row_index in row_by_kind.items():
         set_cell(
             table.rows[row_index].cells[0],
-            KIND_NAMES.get(kind, kind)
+            KIND_NAMES.get(kind, kind),
         )
 
     for record in records:
@@ -256,68 +244,49 @@ def fill_simple_year_table(table, records, kinds):
         row_index = row_by_kind[record.kind]
         year_index = YEARS.index(record.academic_year)
 
-        cell = table.rows[row_index].cells[year_index + 1]
-
         append_cell(
-            cell,
-            format_monitoring(record)
+            table.rows[row_index].cells[year_index + 1],
+            format_monitoring(record),
         )
 
 
 def fill_internal_control_table(table, records):
-    """
-    Внутренний контроль имеет один тип записи,
-    поэтому строки различаются по названию показателя.
-    """
+    selected = [
+        record for record in records
+        if record.kind == "internal_control"
+        and record.academic_year in YEARS
+    ]
 
     titles = []
 
-    for record in records:
-        if record.kind != "internal_control":
-            continue
-
+    for record in selected:
         title = value(record, "title") or "Внутренний контроль"
 
         if title not in titles:
             titles.append(title)
 
-    # В исходной структуре предусмотрено три строки показателей.
-    titles = titles[:3]
+    # При необходимости добавляем строки для всех показателей.
+    for _ in range(max(0, len(titles) + 1 - len(table.rows))):
+        table.add_row()
 
     for index, title in enumerate(titles, 1):
-        set_cell(
-            table.rows[index].cells[0],
-            title
-        )
+        set_cell(table.rows[index].cells[0], title)
 
-    for record in records:
-        if record.kind != "internal_control":
-            continue
-
-        if record.academic_year not in YEARS:
-            continue
-
+    for record in selected:
         title = value(record, "title") or "Внутренний контроль"
-
-        if title not in titles:
-            continue
 
         row_index = titles.index(title) + 1
         year_index = YEARS.index(record.academic_year)
 
+        text = format_monitoring(record)
+
         append_cell(
             table.rows[row_index].cells[year_index + 1],
-            format_monitoring(record)
+            text,
         )
 
 
 def fill_achievement_table(table, records):
-    """
-    Таблица достижений:
-    пять лет, для каждого года два столбца:
-    участники и победители/призёры.
-    """
-
     row_mapping = {
         "olympiad": 2,
         "contest": 3,
@@ -325,7 +294,6 @@ def fill_achievement_table(table, records):
         "other": 6,
     }
 
-    # Объединяем ячейки годов в верхней строке.
     for year_index, year in enumerate(YEARS):
         first_col = 2 + year_index * 2
         second_col = first_col + 1
@@ -338,12 +306,12 @@ def fill_achievement_table(table, records):
 
         set_cell(
             table.rows[1].cells[first_col],
-            "Участники"
+            "Участники",
         )
 
         set_cell(
             table.rows[1].cells[second_col],
-            "Победители и призёры"
+            "Победители и призёры",
         )
 
     table.rows[0].cells[0].merge(
@@ -354,15 +322,8 @@ def fill_achievement_table(table, records):
         table.rows[1].cells[1]
     )
 
-    set_cell(
-        table.rows[0].cells[0],
-        "Направление"
-    )
-
-    set_cell(
-        table.rows[0].cells[1],
-        "Уровень"
-    )
+    set_cell(table.rows[0].cells[0], "Направление")
+    set_cell(table.rows[0].cells[1], "Уровень")
 
     row_names = {
         2: "Олимпиады",
@@ -373,10 +334,7 @@ def fill_achievement_table(table, records):
     }
 
     for row_index, name in row_names.items():
-        set_cell(
-            table.rows[row_index].cells[0],
-            name
-        )
+        set_cell(table.rows[row_index].cells[0], name)
 
     for record in records:
         if record.kind not in row_mapping:
@@ -390,86 +348,56 @@ def fill_achievement_table(table, records):
 
         row = table.rows[row_index]
 
-        set_cell(
-            row.cells[1],
-            level_name(record)
-        )
+        description = (
+            f"{value(record, 'title')}; {level_name(record)}"
+        ).strip("; ")
+
+        if description:
+            append_cell(row.cells[1], description)
 
         participant_col = 2 + year_index * 2
         winner_col = participant_col + 1
 
-        participants = value(
-            record,
-            "participants_count"
-        )
+        participants = value(record, "participants_count")
+        winners = value(record, "winners_count")
 
-        winners = value(
-            record,
-            "winners_count"
-        )
+        if participants:
+            text = participants
 
-        append_cell(
-            row.cells[participant_col],
-            participants
-        )
+            if value(record, "title"):
+                text = f"{value(record, 'title')}: {text}"
 
-        append_cell(
-            row.cells[winner_col],
-            winners
-        )
+            append_cell(row.cells[participant_col], text)
 
-        if record.kind == "other":
-            append_cell(
-                row.cells[0],
-                value(record, "title")
-            )
+        if winners:
+            text = winners
+
+            if value(record, "title"):
+                text = f"{value(record, 'title')}: {text}"
+
+            append_cell(row.cells[winner_col], text)
 
 
-def fill_record_table(
-    table,
-    records,
-    kind,
-    columns
-):
-    selected = [
-        record for record in records
-        if record.kind == kind
-    ]
+def add_records_table(document, title, headers, records, row_builder):
+    document.add_heading(title, level=2)
 
-    for index, record in enumerate(selected[:len(table.rows) - 1], 1):
-        row = table.rows[index]
+    table = make_table(
+        document,
+        max(2, len(records) + 1),
+        len(headers),
+        headers,
+    )
 
-        for column_index, field in enumerate(columns):
-            if field == "level":
-                text = level_name(record)
+    for index, record in enumerate(records, 1):
+        values = row_builder(record)
 
-            elif field == "event":
-                text = format_event(record)
-
-            elif field == "date_venue":
-                text = "; ".join(
-                    part for part in [
-                        value(record, "event_date"),
-                        value(record, "venue"),
-                    ] if part
-                )
-
-            elif field == "participants":
-                text = value(record, "participants_count")
-
-            elif field == "meetings":
-                text = value(record, "meetings_count")
-
-            elif field == "people":
-                text = value(record, "people_count")
-
-            else:
-                text = value(record, field)
-
+        for column_index, text in enumerate(values):
             set_cell(
-                row.cells[column_index],
-                text
+                table.rows[index].cells[column_index],
+                text,
             )
+
+    return table
 
 
 def fill_expert_document(case):
@@ -479,12 +407,10 @@ def fill_expert_document(case):
     add_title(
         doc,
         "ЭКСПЕРТНОЕ ЗАКЛЮЧЕНИЕ",
-        "о результатах деятельности педагогического работника"
+        "о результатах деятельности педагогического работника",
     )
 
-    doc.add_paragraph(
-        teacher_information(case)
-    )
+    doc.add_paragraph(teacher_information(case))
 
     doc.add_paragraph(
         "Материалы представлены для предварительного рассмотрения "
@@ -494,113 +420,70 @@ def fill_expert_document(case):
 
     doc.add_heading(
         "I. Оценка результативности педагогической деятельности",
-        level=1
+        level=1,
     )
 
     doc.add_heading(
         "1. Внешний мониторинг результатов обучения",
-        level=2
+        level=2,
     )
 
     table = make_table(
         doc,
         4,
         6,
-        ["Показатель"] + YEARS
+        ["Показатель"] + YEARS,
     )
 
     fill_simple_year_table(
         table,
         records,
-        ["ege", "gia", "dpr"]
+        ["ege", "gia", "dpr"],
     )
 
     doc.add_heading(
         "2. Внутренний административный контроль",
-        level=2
+        level=2,
     )
 
     table = make_table(
         doc,
         4,
         6,
-        ["Показатель"] + YEARS
+        ["Показатель"] + YEARS,
     )
 
-    fill_internal_control_table(
-        table,
-        records
-    )
+    fill_internal_control_table(table, records)
 
     doc.add_heading(
         "3. Достижения обучающихся",
-        level=2
+        level=2,
     )
 
-    table = make_table(
-        doc,
-        7,
-        12
-    )
-
-    fill_achievement_table(
-        table,
-        records
-    )
+    table = make_table(doc, 7, 12)
+    fill_achievement_table(table, records)
 
     doc.add_heading(
         "II. Методическая и профессиональная деятельность",
-        level=1
+        level=1,
     )
 
-    doc.add_heading(
-        "4. Методическая тема",
-        level=2
-    )
-
-    table = make_table(
-        doc,
-        3,
-        3,
-        ["Учебный год", "Тема", "Результат"]
-    )
-
-    methodical_records = [
+    methodical = [
         record for record in records
         if record.kind == "methodical_theme"
     ]
 
-    for index, record in enumerate(methodical_records[:2], 1):
-        set_cell(
-            table.rows[index].cells[0],
-            value(record, "academic_year")
-        )
-
-        set_cell(
-            table.rows[index].cells[1],
-            value(record, "title")
-        )
-
-        set_cell(
-            table.rows[index].cells[2],
-            value(record, "result") or value(record, "notes")
-        )
-
-    doc.add_heading(
-        "5. Организация мероприятий по профилю",
-        level=2
-    )
-
-    table = make_table(
+    add_records_table(
         doc,
-        3,
-        4,
-        [
-            "Мероприятие и уровень",
-            "Место и дата",
-            "Цели и задачи",
-            "Количество участников",
-        ]
+        "4. Методическая тема",
+        ["Учебный год", "Тема", "Цели и задачи", "Результат"],
+        methodical,
+        lambda record: [
+            value(record, "academic_year"),
+            value(record, "title"),
+            value(record, "objectives"),
+            value(record, "result") or value(record, "notes"),
+        ],
     )
 
     organized = [
@@ -608,42 +491,24 @@ def fill_expert_document(case):
         if record.kind == "organized_event"
     ]
 
-    for index, record in enumerate(organized[:2], 1):
-        set_cell(
-            table.rows[index].cells[0],
-            f"{value(record, 'title')}; {level_name(record)}"
-        )
-
-        set_cell(
-            table.rows[index].cells[1],
-            f"{value(record, 'venue')}; "
-            f"{value(record, 'event_date')}"
-        )
-
-        set_cell(
-            table.rows[index].cells[2],
-            value(record, "objectives")
-        )
-
-        set_cell(
-            table.rows[index].cells[3],
-            value(record, "participants_count")
-        )
-
-    doc.add_heading(
-        "6. Участие в профессиональных мероприятиях",
-        level=2
-    )
-
-    table = make_table(
+    add_records_table(
         doc,
-        3,
-        3,
+        "5. Организация мероприятий по профилю",
         [
             "Мероприятие и уровень",
             "Место и дата",
-            "Форма участия и результат",
-        ]
+            "Цели и задачи",
+            "Количество участников",
+            "Результат",
+        ],
+        organized,
+        lambda record: [
+            f"{value(record, 'title')}; {level_name(record)}",
+            f"{value(record, 'venue')}; {value(record, 'event_date')}",
+            value(record, "objectives"),
+            value(record, "participants_count"),
+            value(record, "result"),
+        ],
     )
 
     professional_events = [
@@ -651,38 +516,22 @@ def fill_expert_document(case):
         if record.kind == "professional_event"
     ]
 
-    for index, record in enumerate(professional_events[:2], 1):
-        set_cell(
-            table.rows[index].cells[0],
-            f"{value(record, 'title')}; {level_name(record)}"
-        )
-
-        set_cell(
-            table.rows[index].cells[1],
-            f"{value(record, 'venue')}; "
-            f"{value(record, 'event_date')}"
-        )
-
-        set_cell(
-            table.rows[index].cells[2],
-            f"{value(record, 'participation_format')}; "
-            f"{value(record, 'result')}"
-        )
-
-    doc.add_heading(
-        "7. Участие в профессиональных объединениях",
-        level=2
-    )
-
-    table = make_table(
+    add_records_table(
         doc,
-        3,
-        3,
+        "6. Участие в профессиональных мероприятиях",
         [
-            "Учебный год",
-            "Уровень и направление",
+            "Мероприятие и уровень",
+            "Место и дата",
+            "Форма участия",
             "Результат",
-        ]
+        ],
+        professional_events,
+        lambda record: [
+            f"{value(record, 'title')}; {level_name(record)}",
+            f"{value(record, 'venue')}; {value(record, 'event_date')}",
+            value(record, "participation_format"),
+            value(record, "result"),
+        ],
     )
 
     associations = [
@@ -690,38 +539,22 @@ def fill_expert_document(case):
         if record.kind == "association"
     ]
 
-    for index, record in enumerate(associations[:2], 1):
-        set_cell(
-            table.rows[index].cells[0],
-            value(record, "academic_year")
-        )
-
-        set_cell(
-            table.rows[index].cells[1],
-            f"{level_name(record)}; "
-            f"{value(record, 'title')}"
-        )
-
-        set_cell(
-            table.rows[index].cells[2],
-            f"Заседаний: {value(record, 'meetings_count')}; "
-            f"{value(record, 'result')}"
-        )
-
-    doc.add_heading(
-        "8. Профессиональные конкурсы",
-        level=2
-    )
-
-    table = make_table(
+    add_records_table(
         doc,
-        3,
-        3,
+        "7. Участие в профессиональных объединениях",
         [
-            "Название и уровень",
-            "Дата и место",
+            "Учебный год",
+            "Уровень и направление",
+            "Количество заседаний",
             "Результат",
-        ]
+        ],
+        associations,
+        lambda record: [
+            value(record, "academic_year"),
+            f"{level_name(record)}; {value(record, 'title')}",
+            value(record, "meetings_count"),
+            value(record, "result"),
+        ],
     )
 
     contests = [
@@ -729,40 +562,22 @@ def fill_expert_document(case):
         if record.kind == "professional_contest"
     ]
 
-    for index, record in enumerate(contests[:2], 1):
-        set_cell(
-            table.rows[index].cells[0],
-            f"{value(record, 'title')}; {level_name(record)}"
-        )
-
-        set_cell(
-            table.rows[index].cells[1],
-            f"{value(record, 'event_date')}; "
-            f"{value(record, 'venue')}"
-        )
-
-        set_cell(
-            table.rows[index].cells[2],
-            value(record, "result")
-        )
-
-    doc.add_heading(
-        "9. Публикации и методические материалы",
-        level=2
-    )
-
-    table = make_table(
+    add_records_table(
         doc,
-        7,
-        6,
+        "8. Профессиональные конкурсы",
         [
-            "№",
-            "Название",
-            "Вид",
-            "Библиографические данные",
-            "Объём",
-            "Соавторы",
-        ]
+            "Название и уровень",
+            "Дата и место",
+            "Результат",
+            "Дополнительные сведения",
+        ],
+        contests,
+        lambda record: [
+            f"{value(record, 'title')}; {level_name(record)}",
+            f"{value(record, 'event_date')}; {value(record, 'venue')}",
+            value(record, "result"),
+            value(record, "notes"),
+        ],
     )
 
     publications = [
@@ -770,31 +585,24 @@ def fill_expert_document(case):
         if record.kind == "publication"
     ]
 
-    for index, record in enumerate(publications[:6], 1):
-        row = table.rows[index]
-
-        set_cell(row.cells[0], index)
-        set_cell(row.cells[1], value(record, "title"))
-        set_cell(row.cells[2], "Публикация")
-
-        set_cell(
-            row.cells[3],
-            value(record, "bibliographic_data")
-        )
-
-        set_cell(
-            row.cells[4],
-            value(record, "volume")
-        )
-
-        set_cell(
-            row.cells[5],
-            value(record, "coauthors")
-        )
-
-    doc.add_heading(
-        "10. Наставническая деятельность",
-        level=2
+    add_records_table(
+        doc,
+        "9. Публикации и методические материалы",
+        [
+            "№",
+            "Название",
+            "Библиографические данные",
+            "Объём",
+            "Соавторы",
+        ],
+        publications,
+        lambda record: [
+            str(publications.index(record) + 1),
+            value(record, "title"),
+            value(record, "bibliographic_data"),
+            value(record, "volume"),
+            value(record, "coauthors"),
+        ],
     )
 
     mentoring = [
@@ -802,42 +610,22 @@ def fill_expert_document(case):
         if record.kind == "mentoring"
     ]
 
-    table = make_table(
+    add_records_table(
         doc,
-        max(2, len(mentoring) + 1),
-        4,
+        "10. Наставническая деятельность",
         [
             "Учебный год",
             "Направление деятельности",
             "Количество человек",
             "Результат",
-        ]
-    )
-
-    for index, record in enumerate(mentoring, 1):
-        set_cell(
-            table.rows[index].cells[0],
-            value(record, "academic_year")
-        )
-
-        set_cell(
-            table.rows[index].cells[1],
-            value(record, "title")
-        )
-
-        set_cell(
-            table.rows[index].cells[2],
-            value(record, "people_count")
-        )
-
-        set_cell(
-            table.rows[index].cells[3],
-            value(record, "result")
-        )
-
-    doc.add_heading(
-        "11. Иная информация",
-        level=2
+        ],
+        mentoring,
+        lambda record: [
+            value(record, "academic_year"),
+            value(record, "title"),
+            value(record, "people_count"),
+            value(record, "result"),
+        ],
     )
 
     other_records = [
@@ -845,11 +633,14 @@ def fill_expert_document(case):
         if record.kind == "other"
     ]
 
+    doc.add_heading("11. Иная информация", level=2)
+
     if other_records:
         for record in other_records:
             doc.add_paragraph(
                 f"{value(record, 'academic_year')}. "
                 f"{value(record, 'title')}. "
+                f"{value(record, 'level')}. "
                 f"{value(record, 'result')}. "
                 f"{value(record, 'notes')}"
             )
@@ -860,7 +651,7 @@ def fill_expert_document(case):
 
     doc.add_heading(
         "III. Выводы экспертной группы",
-        level=1
+        level=1,
     )
 
     doc.add_paragraph(
@@ -888,4 +679,172 @@ def short_row_for_kind(kind):
         "olympiad": 6,
         "iou": 7,
         "contest": 8,
-        "organized_event": 
+        "organized_event": 9,
+        "professional_event": 10,
+        "association": 11,
+        "professional_contest": 12,
+        "mentoring": 13,
+        "publication": 14,
+        "other": 15,
+        "internal_control": 15,
+        "methodical_theme": 15,
+    }.get(kind, 15)
+
+
+def short_record_text(record):
+    parts = [
+        value(record, "title"),
+        value(record, "subject_or_form"),
+        value(record, "success_rate"),
+        value(record, "quality_rate"),
+        value(record, "participants_count"),
+        value(record, "winners_count"),
+        value(record, "presentations_count"),
+        value(record, "meetings_count"),
+        value(record, "people_count"),
+        value(record, "event_date"),
+        value(record, "venue"),
+        value(record, "participation_format"),
+        value(record, "objectives"),
+        value(record, "result"),
+        value(record, "bibliographic_data"),
+        value(record, "volume"),
+        value(record, "coauthors"),
+        value(record, "notes"),
+    ]
+
+    return "; ".join(part for part in parts if part)
+
+
+def fill_short_document(case):
+    doc = prepare_document(Document(), landscape=True)
+    records = records_for(case)
+
+    add_title(
+        doc,
+        "КРАТКАЯ ИНФОРМАЦИЯ",
+        "о результатах деятельности педагогического работника",
+    )
+
+    doc.add_paragraph(teacher_information(case))
+
+    doc.add_paragraph(
+        "Сведения представлены по направлениям деятельности "
+        "за пять учебных лет."
+    )
+
+    table = make_table(doc, 16, 16)
+
+    set_cell(table.rows[0].cells[0], "Направления деятельности")
+
+    # Заголовки трёх уровней.
+    for level_index, (level_code, level_title) in enumerate(LEVELS):
+        start_col = 1 + level_index * 5
+        end_col = start_col + 4
+
+        merged = table.rows[0].cells[start_col].merge(
+            table.rows[0].cells[end_col]
+        )
+
+        set_cell(merged, level_title)
+
+    # Учебные годы в каждом блоке.
+    for level_index in range(3):
+        for year_index, year in enumerate(YEARS):
+            col_index = 1 + level_index * 5 + year_index
+            set_cell(table.rows[1].cells[col_index], year)
+
+    set_cell(table.rows[1].cells[0], "Показатель")
+
+    row_names = {
+        3: "Результаты ЕГЭ",
+        4: "Результаты ГИА",
+        5: "Результаты ДПР",
+        6: "Олимпиады",
+        7: "ИОУ",
+        8: "Конкурсы",
+        9: "Организация мероприятий по профилю",
+        10: "Участие в профессиональных мероприятиях",
+        11: "Профессиональные объединения",
+        12: "Профессиональные конкурсы",
+        13: "Наставническая деятельность",
+        14: "Публикации",
+        15: "Другая информация",
+    }
+
+    for row_index, title in row_names.items():
+        set_cell(table.rows[row_index].cells[0], title)
+
+    for record in records:
+        if record.academic_year not in YEARS:
+            continue
+
+        year_index = YEARS.index(record.academic_year)
+
+        # Международные показатели включаются в раздел
+        # «Другая информация» с отдельной пометкой.
+        if record.level == "international":
+            row_index = 15
+            level_index = 0
+            text = (
+                "Международный уровень: "
+                f"{KIND_NAMES.get(record.kind, record.kind)}. "
+                f"{short_record_text(record)}"
+            )
+
+        else:
+            if record.level not in [
+                "republican",
+                "municipal",
+                "institutional",
+            ]:
+                continue
+
+            # Институциональный уровень за 2021–2022
+            # не заполняется.
+            if (
+                record.level == "institutional"
+                and record.academic_year == "2021-2022"
+            ):
+                continue
+
+            row_index = short_row_for_kind(record.kind)
+
+            level_index = {
+                "republican": 0,
+                "municipal": 1,
+                "institutional": 2,
+            }[record.level]
+
+            text = short_record_text(record)
+
+            if record.kind in ("internal_control", "methodical_theme"):
+                text = (
+                    f"{KIND_NAMES.get(record.kind, record.kind)}: "
+                    f"{text}"
+                )
+
+        if not text:
+            continue
+
+        col_index = 1 + level_index * 5 + year_index
+
+        append_cell(
+            table.rows[row_index].cells[col_index],
+            text,
+        )
+
+    doc.add_paragraph(
+        "Примечание: международные показатели размещены "
+        "в разделе «Другая информация», поскольку отдельный "
+        "международный блок в используемой структуре таблицы "
+        "не предусмотрен."
+    )
+
+    doc.add_paragraph(
+        "Документ сформирован автоматически на основе сведений, "
+        "внесённых пользователем. Перед использованием необходимо "
+        "проверить полноту и правильность информации."
+    )
+
+    return save_document(doc)
