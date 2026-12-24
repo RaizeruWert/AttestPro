@@ -29,37 +29,46 @@ def extract_text(path):
     if ext == ".pdf":
         reader = PdfReader(str(p))
         return "\n".join(
-            page.extract_text() or "" for page in reader.pages
+            page.extract_text() or ""
+            for page in reader.pages
         )
 
     if ext == ".docx":
-        d = Document(str(p))
-        chunks = [x.text for x in d.paragraphs]
+        doc = Document(str(p))
+        chunks = [paragraph.text for paragraph in doc.paragraphs]
 
-        for table in d.tables:
+        for table in doc.tables:
             for row in table.rows:
                 chunks.append(
-                    " | ".join(c.text for c in row.cells)
+                    " | ".join(cell.text for cell in row.cells)
                 )
 
         return "\n".join(chunks)
 
     if ext == ".xlsx":
-        wb = load_workbook(
-            p, data_only=True, read_only=True
+        workbook = load_workbook(
+            p,
+            data_only=True,
+            read_only=True
         )
 
-        return "\n".join(
-            " | ".join(
-                str(c) for c in row if c is not None
+        try:
+            return "\n".join(
+                " | ".join(
+                    str(cell)
+                    for cell in row
+                    if cell is not None
+                )
+                for worksheet in workbook.worksheets
+                for row in worksheet.iter_rows(values_only=True)
             )
-            for ws in wb.worksheets
-            for row in ws.iter_rows(values_only=True)
-        )
+        finally:
+            workbook.close()
 
     if ext == ".txt":
         return p.read_text(
-            encoding="utf-8", errors="ignore"
+            encoding="utf-8",
+            errors="ignore"
         )
 
     if ext in {".png", ".jpg", ".jpeg", ".tif", ".tiff"}:
@@ -67,9 +76,11 @@ def extract_text(path):
             from PIL import Image
             import pytesseract
 
-            return pytesseract.image_to_string(
-                Image.open(p), lang="rus+eng"
-            )
+            with Image.open(p) as image:
+                return pytesseract.image_to_string(
+                    image,
+                    lang="rus+eng"
+                )
         except Exception:
             return ""
 
@@ -97,16 +108,16 @@ def analyze_document(evidence):
             "для которого OCR недоступен."
         )
 
-    # Образование
+    # Документ об образовании
     if evidence.kind == "education":
         checks = [
-            any(x in low for x in [
+            any(word in low for word in [
                 "образован", "диплом", "специальност"
             ]),
-            any(x in low for x in [
+            any(word in low for word in [
                 "квалификац", "учитель", "педагог"
             ]),
-            any(x in low for x in [
+            any(word in low for word in [
                 "учрежден", "университет", "институт",
                 "колледж", "учебн"
             ])
@@ -123,47 +134,44 @@ def analyze_document(evidence):
             f"{STATUS_FAIL}. "
             "Не удалось обнаружить достаточное количество "
             "признаков документа об образовании. "
-            "Проверьте наличие сведений об учебном учреждении, "
+            "Проверьте сведения об учебном учреждении, "
             "специальности и квалификации."
         )
 
     # Повышение квалификации
     elif evidence.kind == "training":
-        has_type = any(x in low for x in [
+        has_type = any(word in low for word in [
             "удостовер", "сертификат",
-            "повышени", "обучени"
+            "повышени", "обучени",
+            "переподготовк"
         ])
 
         has_hours = bool(
-            re.search(r"72\s*(час|ч\b)", low)
+            re.search(r"\b\d+\s*(час(?:а|ов)?|ч\.)", low)
         )
 
         if has_type and has_hours:
             return text, (
                 f"{STATUS_OK}. "
-                "Обнаружены сведения о повышении квалификации "
-                "и упоминание 72 часов."
+                "Обнаружены признаки документа о повышении "
+                "квалификации и указание продолжительности обучения. "
+                "Соответствие объёма требованиям автоматически "
+                "не подтверждается."
             )
 
-        if not has_type and not has_hours:
-            reason = (
-                "Не найдены признаки документа о повышении "
-                "квалификации и не обнаружено количество часов."
-            )
-        elif not has_type:
-            reason = (
-                "Указано количество часов, но не обнаружены "
-                "признаки документа о повышении квалификации."
-            )
-        else:
-            reason = (
+        if has_type:
+            return text, (
+                f"{STATUS_MANUAL}. "
                 "Обнаружены признаки повышения квалификации, "
-                "но не найдено явное указание 72 часов."
+                "но продолжительность обучения не распознана. "
+                "Проверьте документ вручную."
             )
 
         return text, (
-            f"{STATUS_FAIL}. {reason} "
-            "Проверьте название программы и объём обучения."
+            f"{STATUS_FAIL}. "
+            "Не обнаружены достаточные признаки документа "
+            "о повышении квалификации. "
+            "Проверьте название программы и вид документа."
         )
 
     # Достижения учащихся
@@ -173,7 +181,10 @@ def analyze_document(evidence):
             "приз", "побед"
         ]
 
-        found = [word for word in keywords if word in low]
+        found = [
+            word for word in keywords
+            if word in low
+        ]
 
         if found:
             return text, (
@@ -197,7 +208,10 @@ def analyze_document(evidence):
             "публикац", "выступлен"
         ]
 
-        found = [word for word in keywords if word in low]
+        found = [
+            word for word in keywords
+            if word in low
+        ]
 
         if len(found) >= 2:
             return text, (
@@ -214,7 +228,7 @@ def analyze_document(evidence):
             "деятельности. Проверьте содержание вручную."
         )
 
-    # Сохранность контингента
+    # Динамика / сохранность контингента
     elif evidence.kind == "retention":
         has_year = bool(
             re.search(r"20\d{2}\s*[-–—]\s*20\d{2}", low)
@@ -224,7 +238,7 @@ def analyze_document(evidence):
             re.search(r"\d+", low)
         )
 
-        has_students = any(x in low for x in [
+        has_students = any(word in low for word in [
             "учащ", "ученик", "контингент",
             "количество обучающихся"
         ])
@@ -251,7 +265,7 @@ def analyze_document(evidence):
 
 
 def document_status(evidence):
-    """Возвращает статус по результату предварительного анализа."""
+    """Возвращает статус предварительного анализа."""
 
     if not evidence.extracted_text and not evidence.analysis:
         return "Загружен"
@@ -280,11 +294,16 @@ def case_report(case):
     issues = []
 
     for kind, label in required.items():
-        files = list(case.evidence.filter(kind=kind))
+        files = list(
+            case.evidence.filter(kind=kind)
+        )
+
         present[kind] = len(files)
 
         if not files:
-            issues.append(f"Нет загруженных файлов: {label}.")
+            issues.append(
+                f"Нет загруженных файлов: {label}."
+            )
             continue
 
         for ev in files:
@@ -301,18 +320,5 @@ def case_report(case):
                     f"{label}: файл «{ev.original_name}» "
                     "требует ручной проверки."
                 )
-
-    minimum = {
-        "second": 3,
-        "first": 5,
-        "highest": 7
-    }.get(case.category, 0)
-
-    if minimum and case.experience_years < minimum:
-        issues.append(
-            f"Стаж {case.experience_years} лет; "
-            f"ориентир минимального стажа для выбранной категории — "
-            f"{minimum} лет. Проверьте актуальные нормативные требования."
-        )
 
     return required, present, issues
