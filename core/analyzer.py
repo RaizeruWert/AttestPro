@@ -28,10 +28,47 @@ def extract_text(path):
 
     if ext == ".pdf":
         reader = PdfReader(str(p))
-        return "\n".join(
+        extracted = "\n".join(
             page.extract_text() or ""
             for page in reader.pages
-        )
+        ).strip()
+
+        # Если PDF является сканом, извлекаем изображения страниц
+        # и распознаём их через Tesseract OCR.
+        if len(extracted) >= 40:
+            return extracted
+
+        try:
+            import pytesseract
+            import pypdfium2 as pdfium
+
+            pdf = pdfium.PdfDocument(str(p))
+            pages_text = []
+            try:
+                for index in range(min(len(pdf), 10)):
+                    page = pdf[index]
+                    bitmap = page.render(scale=2)
+                    image = bitmap.to_pil()
+                    try:
+                        pages_text.append(
+                            pytesseract.image_to_string(
+                                image,
+                                lang="rus+eng"
+                            )
+                        )
+                    finally:
+                        image.close()
+                        page.close()
+            finally:
+                pdf.close()
+
+            ocr_text = "\n".join(pages_text).strip()
+            return ocr_text if len(ocr_text) > len(extracted) else extracted
+        except Exception:
+            # Если OCR не установлен или не настроен, оставляем
+            # доступный текстовый слой; анализатор выдаст MANUAL,
+            # а оригинал всё равно можно будет включить в ZIP.
+            return extracted
 
     if ext == ".docx":
         doc = Document(str(p))
@@ -226,6 +263,25 @@ def analyze_document(evidence):
             "Текст прочитан, но недостаточно признаков "
             "для автоматической оценки профессиональной "
             "деятельности. Проверьте содержание вручную."
+        )
+
+    # Дополнительные сведения: проверяем, что текст действительно
+    # прочитан и содержит осмысленное описание. Содержательную
+    # достоверность таких сведений система не подтверждает.
+    elif evidence.kind == "other":
+        words = re.findall(r"[а-яёa-z0-9-]+", low)
+        if len(words) >= 5 and len(text.strip()) >= 30:
+            return text, (
+                f"{STATUS_OK}. "
+                "Текстовый файл прочитан, обнаружено содержимое. "
+                "Содержательная достоверность и соответствие "
+                "критериям аттестации требуют оценки педагогом."
+            )
+
+        return text, (
+            f"{STATUS_MANUAL}. "
+            "Файл прочитан, но в нём слишком мало содержимого "
+            "для предварительной проверки. Проверьте его вручную."
         )
 
     # Динамика / сохранность контингента
