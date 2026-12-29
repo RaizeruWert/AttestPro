@@ -301,114 +301,8 @@ def export_zip(request, case_id):
     mem = BytesIO()
 
     with ZipFile(mem, "w", ZIP_DEFLATED) as z:
-
-        # Полный предварительный отчёт
-        report = [
-            "АТТЕСТПРО — ПРЕДВАРИТЕЛЬНЫЙ ОТЧЁТ",
-            "",
-            f"Педагог: {case.teacher_name}",
-            f"Организация: {case.school}",
-            f"Должность: {case.position}",
-            f"Предметы: {case.subjects}",
-            f"Категория: {case.get_category_display()}",
-            f"Педагогический стаж: {case.experience_years} лет",
-            "",
-            "1. КОМПЛЕКТНОСТЬ ДОКУМЕНТОВ",
-            ""
-        ]
-
-        for kind, label in required.items():
-            report.append(
-                f"{label}: загружено файлов — {present[kind]}"
-            )
-
-        report.extend([
-            "",
-            "2. РЕЗУЛЬТАТЫ ПРЕДВАРИТЕЛЬНОГО АНАЛИЗА",
-            ""
-        ])
-
-        status_counts = {}
-
+        # Оригиналы доказательств
         for ev in documents:
-            status = document_status(ev)
-
-            status_counts[status] = (
-                status_counts.get(status, 0) + 1
-            )
-
-            report.extend([
-                f"Файл: {ev.original_name}",
-                f"Раздел: {ev.get_kind_display()}",
-                f"Статус: {status}",
-                f"Результат анализа: "
-                f"{ev.analysis or 'Анализ отсутствует.'}",
-                ""
-            ])
-
-        report.extend([
-            "3. СВОДКА ПО СТАТУСАМ",
-            ""
-        ])
-
-        for status, count in status_counts.items():
-            report.append(
-                f"{status}: {count}"
-            )
-
-        report.extend([
-            "",
-            "4. ЗАМЕЧАНИЯ И ОТСУТСТВУЮЩИЕ МАТЕРИАЛЫ",
-            ""
-        ])
-
-        if issues:
-            report.extend(issues)
-        else:
-            report.append(
-                "По базовому чек-листу отсутствующих типов файлов нет."
-            )
-
-        manual_documents = [
-            ev for ev in documents
-            if document_status(ev) == STATUS_MANUAL
-        ]
-
-        report.extend([
-            "",
-            "5. ДОКУМЕНТЫ, ТРЕБУЮЩИЕ РУЧНОЙ ПРОВЕРКИ",
-            ""
-        ])
-
-        if manual_documents:
-            for ev in manual_documents:
-                report.append(
-                    f"{ev.original_name}: "
-                    f"{ev.analysis or 'Требуется ручная проверка.'}"
-                )
-        else:
-            report.append(
-                "Документы с таким статусом отсутствуют."
-            )
-
-        report.extend([
-            "",
-            "ВАЖНО:",
-            "Проверка является автоматической и предварительной.",
-            "Обнаружение ключевых слов не подтверждает соответствие "
-            "документа требованиям.",
-            "Система не подтверждает подлинность документов "
-            "и не заменяет экспертную оценку."
-        ])
-
-        z.writestr(
-            "00_Отчет/Полный_предварительный_отчет.txt",
-            "\n".join(report)
-        )
-
-        # Оригиналы доказательств и результаты анализа
-        for ev in documents:
-            status = document_status(ev)
             file_name = Path(ev.original_name).name
 
             z.writestr(
@@ -416,29 +310,15 @@ def export_zip(request, case_id):
                 file_data[ev.id]
             )
 
-            analysis_report = (
-                f"Файл: {ev.original_name}\n"
-                f"Раздел: {ev.get_kind_display()}\n"
-                f"Статус: {status}\n\n"
-                f"Результат анализа:\n"
-                f"{ev.analysis or 'Анализ отсутствует.'}\n"
-            )
-
-            z.writestr(
-                f"00_Отчет/Анализ_{ev.id}.txt",
-                analysis_report
-            )
-
-        # Генерация документов
+        # Генерация экспертного заключения
         expert_document = fill_expert_document(case)
-
         z.writestr(
             "Документы/Экспертное_заключение.docx",
             expert_document
         )
 
+        # Генерация краткой информации
         short_document = fill_short_document(case)
-
         z.writestr(
             "Документы/Краткая_информация.docx",
             short_document
