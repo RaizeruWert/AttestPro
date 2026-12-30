@@ -1,8 +1,10 @@
 
 """Извлечение текста и предварительная проверка документов.
-Не подтверждает подлинность и полное соответствие нормативным требованиям."""
+Не подтверждает подлинность и полное соответствие нормативным требованиям.
+"""
 
 from pathlib import Path
+from io import BytesIO
 import re
 
 from docx import Document
@@ -22,19 +24,29 @@ STATUS_MANUAL = "Требуется ручная проверка"
 STATUS_FAIL = "Не обнаружены необходимые признаки"
 
 
-def extract_text(path):
-    p = Path(path)
-    ext = p.suffix.lower()
+def extract_text(file_source):
+    """Читает файл из локального хранилища или Supabase."""
+
+    if hasattr(file_source, "read"):
+        data = file_source.read()
+    else:
+        with open(file_source, "rb") as file:
+            data = file.read()
+
+    if hasattr(file_source, "seek"):
+        file_source.seek(0)
+
+    data = bytes(data)
+    ext = Path(getattr(file_source, "name", str(file_source))).suffix.lower()
+    stream = BytesIO(data)
 
     if ext == ".pdf":
-        reader = PdfReader(str(p))
+        reader = PdfReader(stream)
         extracted = "\n".join(
             page.extract_text() or ""
             for page in reader.pages
         ).strip()
 
-        # Если PDF является сканом, извлекаем изображения страниц
-        # и распознаём их через Tesseract OCR.
         if len(extracted) >= 40:
             return extracted
 
@@ -42,13 +54,15 @@ def extract_text(path):
             import pytesseract
             import pypdfium2 as pdfium
 
-            pdf = pdfium.PdfDocument(str(p))
+            pdf = pdfium.PdfDocument(data)
             pages_text = []
+
             try:
                 for index in range(min(len(pdf), 10)):
                     page = pdf[index]
                     bitmap = page.render(scale=2)
                     image = bitmap.to_pil()
+
                     try:
                         pages_text.append(
                             pytesseract.image_to_string(
@@ -64,14 +78,12 @@ def extract_text(path):
 
             ocr_text = "\n".join(pages_text).strip()
             return ocr_text if len(ocr_text) > len(extracted) else extracted
+
         except Exception:
-            # Если OCR не установлен или не настроен, оставляем
-            # доступный текстовый слой; анализатор выдаст MANUAL,
-            # а оригинал всё равно можно будет включить в ZIP.
             return extracted
 
     if ext == ".docx":
-        doc = Document(str(p))
+        doc = Document(stream)
         chunks = [paragraph.text for paragraph in doc.paragraphs]
 
         for table in doc.tables:
@@ -84,7 +96,7 @@ def extract_text(path):
 
     if ext == ".xlsx":
         workbook = load_workbook(
-            p,
+            stream,
             data_only=True,
             read_only=True
         )
@@ -103,17 +115,14 @@ def extract_text(path):
             workbook.close()
 
     if ext == ".txt":
-        return p.read_text(
-            encoding="utf-8",
-            errors="ignore"
-        )
+        return data.decode("utf-8", errors="ignore")
 
     if ext in {".png", ".jpg", ".jpeg", ".tif", ".tiff"}:
         try:
             from PIL import Image
             import pytesseract
 
-            with Image.open(p) as image:
+            with Image.open(stream) as image:
                 return pytesseract.image_to_string(
                     image,
                     lang="rus+eng"
@@ -126,7 +135,8 @@ def extract_text(path):
 
 def analyze_document(evidence):
     try:
-        text = extract_text(evidence.file.path)
+        with evidence.file.open("rb") as file:
+            text = extract_text(file)
     except Exception:
         return "", (
             f"{STATUS_MANUAL}. "
@@ -145,7 +155,6 @@ def analyze_document(evidence):
             "для которого OCR недоступен."
         )
 
-    # Документ об образовании
     if evidence.kind == "education":
         checks = [
             any(word in low for word in [
@@ -162,25 +171,21 @@ def analyze_document(evidence):
 
         if sum(checks) >= 2:
             return text, (
-                f"{STATUS_OK}. "
-                "Обнаружены сведения об образовании, "
+                f"{STATUS_OK}. Обнаружены сведения об образовании, "
                 "квалификации или учебном учреждении."
             )
 
         return text, (
-            f"{STATUS_FAIL}. "
-            "Не удалось обнаружить достаточное количество "
-            "признаков документа об образовании. "
+            f"{STATUS_FAIL}. Не удалось обнаружить достаточное "
+            "количество признаков документа об образовании. "
             "Проверьте сведения об учебном учреждении, "
             "специальности и квалификации."
         )
 
-    # Повышение квалификации
     elif evidence.kind == "training":
         has_type = any(word in low for word in [
             "удостовер", "сертификат",
-            "повышени", "обучени",
-            "переподготовк"
+            "повышени", "обучени", "переподготовк"
         ])
 
         has_hours = bool(
@@ -189,54 +194,41 @@ def analyze_document(evidence):
 
         if has_type and has_hours:
             return text, (
-                f"{STATUS_OK}. "
-                "Обнаружены признаки документа о повышении "
-                "квалификации и указание продолжительности обучения. "
-                "Соответствие объёма требованиям автоматически "
-                "не подтверждается."
+                f"{STATUS_OK}. Обнаружены признаки документа "
+                "о повышении квалификации и продолжительности обучения. "
+                "Соответствие объёма требованиям автоматически не подтверждается."
             )
 
         if has_type:
             return text, (
-                f"{STATUS_MANUAL}. "
-                "Обнаружены признаки повышения квалификации, "
-                "но продолжительность обучения не распознана. "
-                "Проверьте документ вручную."
+                f"{STATUS_MANUAL}. Обнаружены признаки повышения "
+                "квалификации, но продолжительность обучения не распознана."
             )
 
         return text, (
-            f"{STATUS_FAIL}. "
-            "Не обнаружены достаточные признаки документа "
-            "о повышении квалификации. "
-            "Проверьте название программы и вид документа."
+            f"{STATUS_FAIL}. Не обнаружены достаточные признаки "
+            "документа о повышении квалификации."
         )
 
-    # Достижения учащихся
     elif evidence.kind == "student":
         keywords = [
             "олимпиад", "конкурс", "диплом",
             "приз", "побед"
         ]
 
-        found = [
-            word for word in keywords
-            if word in low
-        ]
+        found = [word for word in keywords if word in low]
 
         if found:
             return text, (
-                f"{STATUS_OK}. "
-                "Обнаружены упоминания достижений учащихся: "
+                f"{STATUS_OK}. Обнаружены упоминания достижений учащихся: "
                 + ", ".join(found) + "."
             )
 
         return text, (
-            f"{STATUS_FAIL}. "
-            "Не обнаружены типичные сведения об олимпиадах, "
-            "конкурсах, дипломах или победах учащихся."
+            f"{STATUS_FAIL}. Не обнаружены типичные сведения "
+            "об олимпиадах, конкурсах, дипломах или победах учащихся."
         )
 
-    # Профессиональная деятельность
     elif evidence.kind == "teacher":
         keywords = [
             "профессиональн", "педагогическ",
@@ -245,54 +237,40 @@ def analyze_document(evidence):
             "публикац", "выступлен"
         ]
 
-        found = [
-            word for word in keywords
-            if word in low
-        ]
+        found = [word for word in keywords if word in low]
 
         if len(found) >= 2:
             return text, (
-                f"{STATUS_OK}. "
-                "Обнаружены признаки профессиональной "
+                f"{STATUS_OK}. Обнаружены признаки профессиональной "
                 "или методической деятельности: "
                 + ", ".join(found) + "."
             )
 
         return text, (
-            f"{STATUS_MANUAL}. "
-            "Текст прочитан, но недостаточно признаков "
-            "для автоматической оценки профессиональной "
-            "деятельности. Проверьте содержание вручную."
+            f"{STATUS_MANUAL}. Текст прочитан, но недостаточно "
+            "признаков для автоматической оценки профессиональной деятельности."
         )
 
-    # Дополнительные сведения: проверяем, что текст действительно
-    # прочитан и содержит осмысленное описание. Содержательную
-    # достоверность таких сведений система не подтверждает.
     elif evidence.kind == "other":
         words = re.findall(r"[а-яёa-z0-9-]+", low)
+
         if len(words) >= 5 and len(text.strip()) >= 30:
             return text, (
-                f"{STATUS_OK}. "
-                "Текстовый файл прочитан, обнаружено содержимое. "
-                "Содержательная достоверность и соответствие "
-                "критериям аттестации требуют оценки педагогом."
+                f"{STATUS_OK}. Текстовый файл прочитан, обнаружено содержимое. "
+                "Достоверность сведений требует оценки педагогом."
             )
 
         return text, (
-            f"{STATUS_MANUAL}. "
-            "Файл прочитан, но в нём слишком мало содержимого "
-            "для предварительной проверки. Проверьте его вручную."
+            f"{STATUS_MANUAL}. В файле слишком мало содержимого "
+            "для предварительной проверки."
         )
 
-    # Динамика / сохранность контингента
     elif evidence.kind == "retention":
         has_year = bool(
             re.search(r"20\d{2}\s*[-–—]\s*20\d{2}", low)
         )
 
-        has_numbers = bool(
-            re.search(r"\d+", low)
-        )
+        has_numbers = bool(re.search(r"\d+", low))
 
         has_students = any(word in low for word in [
             "учащ", "ученик", "контингент",
@@ -301,22 +279,18 @@ def analyze_document(evidence):
 
         if has_year and has_numbers and has_students:
             return text, (
-                f"{STATUS_OK}. "
-                "Обнаружены учебные годы, числовые показатели "
-                "и упоминания учащихся. "
-                "Правильность расчётов автоматически не подтверждается."
+                f"{STATUS_OK}. Обнаружены учебные годы, числовые показатели "
+                "и упоминания учащихся. Правильность расчётов автоматически "
+                "не подтверждается."
             )
 
         return text, (
-            f"{STATUS_MANUAL}. "
-            "Не удалось обнаружить все ожидаемые элементы "
-            "таблицы динамики контингента. "
-            "Проверьте учебные годы и числовые показатели."
+            f"{STATUS_MANUAL}. Не удалось обнаружить все ожидаемые "
+            "элементы таблицы динамики контингента."
         )
 
     return text, (
-        f"{STATUS_MANUAL}. "
-        "Для этого раздела автоматические критерии не настроены."
+        f"{STATUS_MANUAL}. Для этого раздела автоматические критерии не настроены."
     )
 
 
@@ -350,16 +324,11 @@ def case_report(case):
     issues = []
 
     for kind, label in required.items():
-        files = list(
-            case.evidence.filter(kind=kind)
-        )
-
+        files = list(case.evidence.filter(kind=kind))
         present[kind] = len(files)
 
         if not files:
-            issues.append(
-                f"Нет загруженных файлов: {label}."
-            )
+            issues.append(f"Нет загруженных файлов: {label}.")
             continue
 
         for ev in files:
@@ -367,8 +336,7 @@ def case_report(case):
 
             if status == STATUS_FAIL:
                 issues.append(
-                    f"{label}: файл «{ev.original_name}» — "
-                    f"{ev.analysis}"
+                    f"{label}: файл «{ev.original_name}» — {ev.analysis}"
                 )
 
             elif status == STATUS_MANUAL:
