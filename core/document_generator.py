@@ -1,15 +1,10 @@
 
+from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 
 from docx import Document
-from docx.shared import Cm, Pt
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.enum.section import WD_ORIENT
-from docx.enum.table import (
-    WD_TABLE_ALIGNMENT,
-    WD_CELL_VERTICAL_ALIGNMENT,
-)
+from docx.shared import Pt
 
 
 YEARS = [
@@ -18,12 +13,6 @@ YEARS = [
     "2023-2024",
     "2024-2025",
     "2025-2026",
-]
-
-LEVELS = [
-    ("republican", "Республиканский"),
-    ("municipal", "Муниципальный"),
-    ("institutional", "Институциональный"),
 ]
 
 KIND_NAMES = {
@@ -71,287 +60,252 @@ def level_name(record):
         return value(record, "level")
 
 
-def prepare_document(document, landscape=False):
-    section = document.sections[0]
-
-    if landscape:
-        section.orientation = WD_ORIENT.LANDSCAPE
-        section.page_width = Cm(29.7)
-        section.page_height = Cm(21)
-
-    section.top_margin = Cm(1.5)
-    section.bottom_margin = Cm(1.5)
-    section.left_margin = Cm(1.5)
-    section.right_margin = Cm(1.5)
-
-    document.styles["Normal"].font.name = "Times New Roman"
-    document.styles["Normal"].font.size = Pt(9)
-
-    for style_name in ("Title", "Heading 1", "Heading 2"):
-        document.styles[style_name].font.name = "Times New Roman"
-
-    return document
+def kind_name(record):
+    try:
+        return record.get_kind_display()
+    except Exception:
+        return KIND_NAMES.get(
+            value(record, "kind"),
+            value(record, "kind"),
+        )
 
 
-def add_title(document, title, subtitle=None):
-    paragraph = document.add_paragraph()
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-    run = paragraph.add_run(title)
-    run.bold = True
-    run.font.name = "Times New Roman"
-    run.font.size = Pt(14)
-
-    if subtitle:
-        paragraph = document.add_paragraph()
-        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-        run = paragraph.add_run(subtitle)
-        run.font.name = "Times New Roman"
-        run.font.size = Pt(10)
+def record_year(record):
+    return value(record, "academic_year")
 
 
-def set_cell(cell, text):
-    cell.text = str(text or "")
-    cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+def record_date(record):
+    date = getattr(record, "event_date", None)
 
-    for paragraph in cell.paragraphs:
-        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    if not date:
+        return ""
 
-        for run in paragraph.runs:
-            run.font.name = "Times New Roman"
-            run.font.size = Pt(7)
+    return date.strftime("%d.%m.%Y")
 
 
-def append_cell(cell, text):
-    text = str(text or "").strip()
-
-    if not text:
-        return
-
-    existing = cell.text.strip()
-
-    if existing:
-        set_cell(cell, existing + "\n" + text)
-    else:
-        set_cell(cell, text)
+def nonempty(parts):
+    return [str(part).strip() for part in parts if str(part or "").strip()]
 
 
-def make_table(document, rows, columns, headers=None):
-    table = document.add_table(
-        rows=rows,
-        cols=columns,
-    )
-
-    table.style = "Table Grid"
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    table.autofit = True
-
-    if headers:
-        for index, header in enumerate(headers):
-            set_cell(table.rows[0].cells[index], header)
-
-    return table
+def join_parts(parts):
+    return "; ".join(nonempty(parts))
 
 
 def save_document(document):
     buffer = BytesIO()
     document.save(buffer)
     buffer.seek(0)
-
     return buffer.getvalue()
 
 
-def teacher_information(case):
-    return (
-        f"Ф.И.О.: {case.teacher_name}\n"
-        f"Должность: {case.position}\n"
-        f"Место работы: {case.school}\n"
-        f"Предмет: {case.subjects}\n"
-        f"Квалификационная категория: "
-        f"{case.get_category_display()}\n"
-        f"Педагогический стаж: "
-        f"{case.experience_years} лет"
+def set_cell(cell, text):
+    """Заполняет ячейку, стараясь сохранить оформление первого абзаца."""
+    text = "" if text is None else str(text).strip()
+
+    if not cell.paragraphs:
+        cell.add_paragraph()
+
+    first = cell.paragraphs[0]
+
+    if first.runs:
+        first.runs[0].text = text
+
+        for run in first.runs[1:]:
+            run.text = ""
+    else:
+        first.add_run(text)
+
+    for paragraph in cell.paragraphs[1:]:
+        for run in paragraph.runs:
+            run.text = ""
+
+
+def append_cell(cell, text):
+    """Добавляет текст в ячейку, не стирая уже внесённые сведения."""
+    text = "" if text is None else str(text).strip()
+
+    if not text:
+        return
+
+    if cell.text.strip():
+        paragraph = cell.add_paragraph()
+    else:
+        paragraph = cell.paragraphs[0]
+
+    paragraph.add_run(text)
+
+
+def set_paragraph(paragraph, text):
+    text = "" if text is None else str(text).strip()
+
+    if paragraph.runs:
+        paragraph.runs[0].text = text
+
+        for run in paragraph.runs[1:]:
+            run.text = ""
+    elif text:
+        paragraph.add_run(text)
+
+
+def replace_underscores(paragraph, replacement):
+    """Заменяет линию для заполнения, сохраняя остальной текст абзаца."""
+    original = paragraph.text
+
+    if "_" not in original:
+        set_paragraph(paragraph, replacement)
+        return
+
+    updated = original.replace(
+        "_" * 5,
+        replacement,
+        1,
     )
 
-
-def format_monitoring(record):
-    result = []
-
-    if value(record, "success_rate"):
-        result.append(
-            f"Успеваемость: {value(record, 'success_rate')}%"
-        )
-
-    if value(record, "quality_rate"):
-        result.append(
-            f"Качество знаний: {value(record, 'quality_rate')}%"
-        )
-
-    if value(record, "participants_count"):
-        result.append(
-            f"Количество обучающихся: "
-            f"{value(record, 'participants_count')}"
-        )
-
-    if value(record, "winners_count"):
-        result.append(
-            f"Победители и призёры: "
-            f"{value(record, 'winners_count')}"
-        )
-
-    if value(record, "result"):
-        result.append(value(record, "result"))
-
-    if value(record, "notes"):
-        result.append(value(record, "notes"))
-
-    return "; ".join(result)
+    set_paragraph(paragraph, updated)
 
 
-def format_event(record):
-    parts = [
-        value(record, "title"),
-        level_name(record),
-        value(record, "event_date"),
-        value(record, "venue"),
-        value(record, "participation_format"),
+def add_template_row(table, source_index=None):
+    """
+    Добавляет строку с копированием структуры и оформления
+    указанной строки исходной таблицы.
+    """
+    if source_index is None:
+        source_index = len(table.rows) - 1
+
+    source = table.rows[source_index]._tr
+    new_row = deepcopy(source)
+
+    table._tbl.append(new_row)
+
+    return table.rows[-1]
+
+
+def ensure_rows(table, required_rows, source_index=None):
+    while len(table.rows) < required_rows:
+        add_template_row(table, source_index)
+
+
+def prepare_teacher_text(case):
+    category = ""
+
+    try:
+        category = case.get_category_display()
+    except Exception:
+        category = value(case, "category")
+
+    return join_parts([
+        value(case, "teacher_name"),
+        value(case, "position"),
+        value(case, "school"),
+        f"Предмет: {value(case, 'subjects')}",
+        f"Категория: {category}",
+        f"Педагогический стаж: {value(case, 'experience_years')} лет",
+    ])
+
+
+def monitoring_text(record):
+    return join_parts([
+        f"Успеваемость: {value(record, 'success_rate')}%"
+        if value(record, "success_rate") else "",
+        f"Качество знаний: {value(record, 'quality_rate')}%"
+        if value(record, "quality_rate") else "",
         value(record, "result"),
         value(record, "notes"),
-    ]
-
-    return "; ".join(part for part in parts if part)
+    ])
 
 
-def fill_simple_year_table(table, records, kinds):
-    row_by_kind = {
-        kind: index + 1
-        for index, kind in enumerate(kinds)
-    }
-
-    for kind, row_index in row_by_kind.items():
-        set_cell(
-            table.rows[row_index].cells[0],
-            KIND_NAMES.get(kind, kind),
-        )
+def fill_monitoring_table(table, records):
+    """
+    Заполняет таблицу мониторинга:
+    первый столбец — предмет или форма мониторинга,
+    следующие пять — учебные годы.
+    """
+    grouped = {}
 
     for record in records:
-        if record.kind not in row_by_kind:
+        year = record_year(record)
+
+        if year not in YEARS:
             continue
 
-        if record.academic_year not in YEARS:
-            continue
-
-        row_index = row_by_kind[record.kind]
-        year_index = YEARS.index(record.academic_year)
-
-        append_cell(
-            table.rows[row_index].cells[year_index + 1],
-            format_monitoring(record),
+        subject = (
+            value(record, "subject_or_form")
+            or value(record, "title")
+            or kind_name(record)
         )
 
+        grouped.setdefault(subject, []).append(record)
 
-def fill_internal_control_table(table, records):
-    selected = [
-        record for record in records
-        if record.kind == "internal_control"
-        and record.academic_year in YEARS
-    ]
+    ensure_rows(
+        table,
+        2 + len(grouped),
+        source_index=2,
+    )
 
-    titles = []
+    for row_index, (subject, subject_records) in enumerate(
+        grouped.items(),
+        start=2,
+    ):
+        set_cell(table.rows[row_index].cells[0], subject)
 
-    for record in selected:
-        title = value(record, "title") or "Внутренний контроль"
+        for record in subject_records:
+            year_index = YEARS.index(record_year(record))
+            text = monitoring_text(record)
 
-        if title not in titles:
-            titles.append(title)
+            append_cell(
+                table.rows[row_index].cells[year_index + 1],
+                text,
+            )
 
-    # При необходимости добавляем строки для всех показателей.
-    for _ in range(max(0, len(titles) + 1 - len(table.rows))):
-        table.add_row()
 
-    for index, title in enumerate(titles, 1):
-        set_cell(table.rows[index].cells[0], title)
-
-    for record in selected:
-        title = value(record, "title") or "Внутренний контроль"
-
-        row_index = titles.index(title) + 1
-        year_index = YEARS.index(record.academic_year)
-
-        text = format_monitoring(record)
-
-        append_cell(
-            table.rows[row_index].cells[year_index + 1],
-            text,
-        )
+def achievement_description(record):
+    return join_parts([
+        value(record, "title"),
+        level_name(record),
+        value(record, "result"),
+        value(record, "notes"),
+    ])
 
 
 def fill_achievement_table(table, records):
+    """
+    Заполняет таблицу достижений учащихся.
+    Для ИОУ и прочих показателей используется строка «Другое»,
+    предусмотренная официальным бланком.
+    """
     row_mapping = {
         "olympiad": 2,
         "contest": 3,
-        "iou": 4,
+        "iou": 6,
         "other": 6,
     }
 
-    for year_index, year in enumerate(YEARS):
-        first_col = 2 + year_index * 2
-        second_col = first_col + 1
-
-        merged = table.rows[0].cells[first_col].merge(
-            table.rows[0].cells[second_col]
-        )
-
-        set_cell(merged, year)
-
-        set_cell(
-            table.rows[1].cells[first_col],
-            "Участники",
-        )
-
-        set_cell(
-            table.rows[1].cells[second_col],
-            "Победители и призёры",
-        )
-
-    table.rows[0].cells[0].merge(
-        table.rows[1].cells[0]
-    )
-
-    table.rows[0].cells[1].merge(
-        table.rows[1].cells[1]
-    )
-
-    set_cell(table.rows[0].cells[0], "Направление")
-    set_cell(table.rows[0].cells[1], "Уровень")
-
-    row_names = {
+    row_labels = {
         2: "Олимпиады",
         3: "Конкурсы",
-        4: "ИОУ",
-        5: "Другие достижения",
-        6: "Другая информация",
+        6: "ИОУ и другие мероприятия",
     }
 
-    for row_index, name in row_names.items():
-        set_cell(table.rows[row_index].cells[0], name)
+    for row_index, label in row_labels.items():
+        set_cell(table.rows[row_index].cells[0], label)
 
     for record in records:
-        if record.kind not in row_mapping:
+        kind = value(record, "kind")
+
+        if kind not in row_mapping:
             continue
 
-        if record.academic_year not in YEARS:
+        year = record_year(record)
+
+        if year not in YEARS:
             continue
 
-        row_index = row_mapping[record.kind]
-        year_index = YEARS.index(record.academic_year)
+        row_index = row_mapping[kind]
+        year_index = YEARS.index(year)
 
         row = table.rows[row_index]
 
-        description = (
-            f"{value(record, 'title')}; {level_name(record)}"
-        ).strip("; ")
+        description = achievement_description(record)
 
         if description:
             append_cell(row.cells[1], description)
@@ -359,242 +313,347 @@ def fill_achievement_table(table, records):
         participant_col = 2 + year_index * 2
         winner_col = participant_col + 1
 
-        participants = value(record, "participants_count")
-        winners = value(record, "winners_count")
-
-        if participants:
-            text = participants
-
-            if value(record, "title"):
-                text = f"{value(record, 'title')}: {text}"
-
-            append_cell(row.cells[participant_col], text)
-
-        if winners:
-            text = winners
-
-            if value(record, "title"):
-                text = f"{value(record, 'title')}: {text}"
-
-            append_cell(row.cells[winner_col], text)
-
-
-def add_records_table(document, title, headers, records, row_builder):
-    document.add_heading(title, level=2)
-
-    table = make_table(
-        document,
-        max(2, len(records) + 1),
-        len(headers),
-        headers,
-    )
-
-    for index, record in enumerate(records, 1):
-        values = row_builder(record)
-
-        for column_index, text in enumerate(values):
-            set_cell(
-                table.rows[index].cells[column_index],
-                text,
+        if value(record, "participants_count"):
+            append_cell(
+                row.cells[participant_col],
+                value(record, "participants_count"),
             )
 
-    return table
+        if value(record, "winners_count"):
+            append_cell(
+                row.cells[winner_col],
+                value(record, "winners_count"),
+            )
 
 
-def _template_cell(cell, text):
-    """Заполняет ячейку шаблона, сохраняя её форматирование насколько возможно."""
-    text = "" if text is None else str(text).strip()
-    if cell.paragraphs:
-        paragraph = cell.paragraphs[0]
-        if paragraph.runs:
-            paragraph.runs[0].text = text
-            for run in paragraph.runs[1:]:
-                run.text = ""
-        else:
-            paragraph.add_run(text)
-        for extra in cell.paragraphs[1:]:
-            for run in extra.runs:
-                run.text = ""
-    else:
-        cell.text = text
+def fill_regular_table(table, records, builder):
+    """
+    Заполняет таблицу раздела, сохраняя заголовок.
+    Если записей больше двух, добавляет необходимые строки.
+    """
+    ensure_rows(
+        table,
+        len(records) + 1,
+        source_index=1,
+    )
 
-
-def _template_paragraph(paragraph, text):
-    text = "" if text is None else str(text).strip()
-    if paragraph.runs:
-        paragraph.runs[0].text = text
-        for run in paragraph.runs[1:]:
-            run.text = ""
-    elif text:
-        paragraph.add_run(text)
-
-
-def _record_date(record):
-    date = getattr(record, "event_date", None)
-    return date.strftime("%d.%m.%Y") if date else ""
-
-
-def _fill_rows(table, records, builder):
-    # В официальном бланке предусмотрено по две строки для большинства разделов.
-    for row_index, record in enumerate(records[:len(table.rows) - 1], start=1):
+    for index, record in enumerate(records, start=1):
         values = builder(record)
-        for col_index, text in enumerate(values[:len(table.columns)]):
-            _template_cell(table.rows[row_index].cells[col_index], text)
+
+        for col_index, text in enumerate(values):
+            if col_index < len(table.columns):
+                set_cell(
+                    table.rows[index].cells[col_index],
+                    text,
+                )
 
 
 def fill_expert_document(case):
-    """Заполняет исходный официальный бланк, не создавая новый документ."""
-    template_path = Path(__file__).with_name("expert_template.docx")
+    """
+    Заполняет официальный шаблон экспертного заключения.
+    Выводы, подписи и даты экспертной группы не заполняются.
+    """
+    template_path = Path(__file__).with_name(
+        "expert_template.docx"
+    )
+
     if not template_path.is_file():
         raise FileNotFoundError(
-            "Не найден официальный шаблон core/expert_template.docx"
+            "Не найден файл core/expert_template.docx"
         )
 
     doc = Document(str(template_path))
     records = records_for(case)
-    paragraphs = doc.paragraphs
 
-    # Реквизиты аттестуемого и вид аттестации — только имеющиеся сведения.
-    teacher_parts = [
-        value(case, "teacher_name"),
-        value(case, "position"),
-        value(case, "school"),
-    ]
-    _template_paragraph(paragraphs[2], ", ".join(x for x in teacher_parts if x))
+    # Сведения об аттестуемом.
+    if len(doc.paragraphs) > 2:
+        replace_underscores(
+            doc.paragraphs[2],
+            prepare_teacher_text(case),
+        )
+
+    # Вид аттестации / квалификационная категория.
     category = ""
+
     try:
         category = case.get_category_display()
     except Exception:
         category = value(case, "category")
-    _template_paragraph(paragraphs[5], category)
 
-    # 1. Внешний мониторинг: таблица сохраняет исходные пять годовых колонок.
-    monitoring = [r for r in records if r.kind in ("ege", "gia", "dpr")]
-    table = doc.tables[0]
-    for row_index, record in enumerate(monitoring[:3], start=1):
-        _template_cell(table.rows[row_index].cells[0],
-                       value(record, "subject_or_form") or value(record, "title"))
-        for year_index, year in enumerate(YEARS, start=1):
-            if value(record, "academic_year") == year:
-                _template_cell(table.rows[row_index].cells[year_index],
-                               " / ".join(x for x in [value(record, "success_rate"), value(record, "quality_rate")] if x))
+    if len(doc.paragraphs) > 5:
+        original = doc.paragraphs[5].text
+        prefix = original.split("_")[0].rstrip()
 
-    # 2. Внутренний контроль.
-    internal = [r for r in records if r.kind == "internal_control"]
-    table = doc.tables[1]
-    for row_index, record in enumerate(internal[:3], start=1):
-        _template_cell(table.rows[row_index].cells[0],
-                       value(record, "subject_or_form") or value(record, "title"))
-        for year_index, year in enumerate(YEARS, start=1):
-            if value(record, "academic_year") == year:
-                _template_cell(table.rows[row_index].cells[year_index],
-                               " / ".join(x for x in [value(record, "success_rate"), value(record, "quality_rate")] if x))
+        set_paragraph(
+            doc.paragraphs[5],
+            f"{prefix} {category}",
+        )
 
-    # 3. Достижения обучающихся. Группировка соответствует строкам бланка.
-    table = doc.tables[2]
-    achievement_rows = {"olympiad": 2, "contest": 3, "iou": 6}
-    for kind, row_index in achievement_rows.items():
-        matching = [r for r in records if r.kind == kind]
-        for record in matching:
-            year_index = YEARS.index(value(record, "academic_year")) if value(record, "academic_year") in YEARS else None
-            _template_cell(table.rows[row_index].cells[1], level_name(record))
-            if year_index is not None:
-                col = 2 + year_index * 2
-                if col + 1 < len(table.columns):
-                    _template_cell(table.rows[row_index].cells[col], value(record, "participants_count"))
-                    _template_cell(table.rows[row_index].cells[col + 1], value(record, "winners_count"))
-            if value(record, "title"):
-                existing = table.rows[row_index].cells[0].text.strip()
-                _template_cell(table.rows[row_index].cells[0], existing + ": " + value(record, "title"))
+    if len(doc.tables) < 9:
+        raise ValueError(
+            "Структура экспертного шаблона отличается "
+            "от ожидаемой: необходимо 9 таблиц."
+        )
+
+    # 1. Внешний мониторинг.
+    external = [
+        record for record in records
+        if value(record, "kind") in ("ege", "gia", "dpr")
+    ]
+
+    fill_monitoring_table(
+        doc.tables[0],
+        external,
+    )
+
+    # 2. Внутренний административный контроль.
+    internal = [
+        record for record in records
+        if value(record, "kind") == "internal_control"
+    ]
+
+    fill_monitoring_table(
+        doc.tables[1],
+        internal,
+    )
+
+    # 3. Достижения обучающихся.
+    achievements = [
+        record for record in records
+        if value(record, "kind") in (
+            "olympiad",
+            "contest",
+            "iou",
+            "other",
+        )
+    ]
+
+    fill_achievement_table(
+        doc.tables[2],
+        achievements,
+    )
 
     # 4. Методическая тема.
-    _fill_rows(doc.tables[3], [r for r in records if r.kind == "methodical_theme"],
-               lambda r: [value(r, "academic_year"), value(r, "title"), value(r, "result") or value(r, "notes")])
+    methodical = [
+        record for record in records
+        if value(record, "kind") == "methodical_theme"
+    ]
+
+    fill_regular_table(
+        doc.tables[3],
+        methodical,
+        lambda record: [
+            record_year(record),
+            value(record, "title"),
+            value(record, "result") or value(record, "notes"),
+        ],
+    )
 
     # 5. Организация мероприятий.
-    _fill_rows(doc.tables[4], [r for r in records if r.kind == "organized_event"],
-               lambda r: ["; ".join(x for x in [value(r, "title"), level_name(r)] if x),
-                          "; ".join(x for x in [value(r, "venue"), _record_date(r)] if x),
-                          value(r, "objectives"), value(r, "participants_count")])
+    organized = [
+        record for record in records
+        if value(record, "kind") == "organized_event"
+    ]
 
-    # 6. Участие в мероприятиях.
-    _fill_rows(doc.tables[5], [r for r in records if r.kind == "professional_event"],
-               lambda r: ["; ".join(x for x in [value(r, "title"), level_name(r)] if x),
-                          "; ".join(x for x in [value(r, "venue"), _record_date(r)] if x),
-                          value(r, "participation_format") or value(r, "result")])
+    fill_regular_table(
+        doc.tables[4],
+        organized,
+        lambda record: [
+            join_parts([
+                value(record, "title"),
+                level_name(record),
+            ]),
+            join_parts([
+                value(record, "venue"),
+                record_date(record),
+            ]),
+            value(record, "objectives"),
+            value(record, "participants_count"),
+        ],
+    )
+
+    # 6. Участие в профессиональных мероприятиях.
+    professional_events = [
+        record for record in records
+        if value(record, "kind") == "professional_event"
+    ]
+
+    fill_regular_table(
+        doc.tables[5],
+        professional_events,
+        lambda record: [
+            join_parts([
+                value(record, "title"),
+                level_name(record),
+            ]),
+            join_parts([
+                value(record, "venue"),
+                record_date(record),
+            ]),
+            value(record, "participation_format")
+            or value(record, "result"),
+        ],
+    )
 
     # 7. Профессиональные объединения.
-    _fill_rows(doc.tables[6], [r for r in records if r.kind == "association"],
-               lambda r: [value(r, "academic_year"),
-                          "; ".join(x for x in [level_name(r), value(r, "title")] if x),
-                          value(r, "result") or value(r, "meetings_count")])
+    associations = [
+        record for record in records
+        if value(record, "kind") == "association"
+    ]
+
+    fill_regular_table(
+        doc.tables[6],
+        associations,
+        lambda record: [
+            record_year(record),
+            join_parts([
+                level_name(record),
+                value(record, "title"),
+            ]),
+            value(record, "result")
+            or value(record, "meetings_count"),
+        ],
+    )
 
     # 8. Профессиональные конкурсы.
-    _fill_rows(doc.tables[7], [r for r in records if r.kind == "professional_contest"],
-               lambda r: ["; ".join(x for x in [value(r, "title"), level_name(r)] if x),
-                          "; ".join(x for x in [value(r, "venue"), _record_date(r)] if x),
-                          value(r, "result")])
+    professional_contests = [
+        record for record in records
+        if value(record, "kind") == "professional_contest"
+    ]
 
-    # 9. Публикации — заполняем строки нужного раздела, не меняя таблицу.
-    publications = [r for r in records if r.kind == "publication"]
+    fill_regular_table(
+        doc.tables[7],
+        professional_contests,
+        lambda record: [
+            join_parts([
+                value(record, "title"),
+                level_name(record),
+            ]),
+            join_parts([
+                record_date(record),
+                value(record, "venue"),
+            ]),
+            value(record, "result"),
+        ],
+    )
+
+    # 9. Публикации.
+    publications = [
+        record for record in records
+        if value(record, "kind") == "publication"
+    ]
+
     publication_table = doc.tables[8]
-    pub_rows = [2, 3, 5, 6]
-    for number, (row_index, record) in enumerate(zip(pub_rows, publications), start=1):
-        vals = [str(number), value(record, "title"), value(record, "notes"),
-                value(record, "bibliographic_data"), value(record, "volume"), value(record, "coauthors")]
-        for col_index, text in enumerate(vals):
-            _template_cell(publication_table.rows[row_index].cells[col_index], text)
 
-    # 10–11. В шаблоне это текстовые поля, а не отдельные таблицы.
-    mentoring = [r for r in records if r.kind == "mentoring"]
-    if mentoring:
-        _template_paragraph(paragraphs[34], "\n".join(
-            "; ".join(x for x in [value(r, "academic_year"), value(r, "title"),
-                                    value(r, "people_count"), value(r, "result")] if x)
-            for r in mentoring))
-    other = [r for r in records if r.kind == "other"]
-    if other:
-        _template_paragraph(paragraphs[36], "\n".join(
-            "; ".join(x for x in [value(r, "academic_year"), value(r, "title"),
-                                    level_name(r), value(r, "result"), value(r, "notes")] if x)
-            for r in other))
+    publication_rows = [2, 3, 5, 6]
 
-    # Выводы, даты и подписи не генерируются автоматически: их заполняет экспертная группа.
+    for index, record in enumerate(publications):
+        if index < len(publication_rows):
+            row_index = publication_rows[index]
+        else:
+            row = add_template_row(
+                publication_table,
+                source_index=len(publication_table.rows) - 1,
+            )
+            row_index = len(publication_table.rows) - 1
+
+        row = publication_table.rows[row_index]
+
+        values = [
+            str(index + 1),
+            value(record, "title"),
+            kind_name(record),
+            value(record, "bibliographic_data"),
+            value(record, "volume"),
+            value(record, "coauthors"),
+        ]
+
+        for col_index, text in enumerate(values):
+            if col_index < len(row.cells):
+                set_cell(row.cells[col_index], text)
+
+    # 10. Наставническая деятельность.
+    mentoring = [
+        record for record in records
+        if value(record, "kind") == "mentoring"
+    ]
+
+    if mentoring and len(doc.paragraphs) > 34:
+        text = "\n".join(
+            join_parts([
+                record_year(record),
+                value(record, "title"),
+                f"Количество человек: {value(record, 'people_count')}"
+                if value(record, "people_count") else "",
+                value(record, "result"),
+                value(record, "notes"),
+            ])
+            for record in mentoring
+        )
+
+        set_paragraph(doc.paragraphs[34], text)
+
+    # 11. Другие информационные и аналитические данные.
+    other_records = [
+        record for record in records
+        if value(record, "kind") == "other"
+    ]
+
+    if other_records and len(doc.paragraphs) > 36:
+        text = "\n".join(
+            join_parts([
+                record_year(record),
+                value(record, "title"),
+                level_name(record),
+                value(record, "result"),
+                value(record, "notes"),
+            ])
+            for record in other_records
+        )
+
+        set_paragraph(doc.paragraphs[36], text)
+
     return save_document(doc)
 
 
-def short_row_for_kind(kind):
-    return {
-        "ege": 3,
-        "gia": 4,
-        "dpr": 5,
-        "olympiad": 6,
-        "iou": 7,
-        "contest": 8,
-        "organized_event": 9,
-        "professional_event": 10,
-        "association": 11,
-        "professional_contest": 12,
-        "mentoring": 13,
-        "publication": 14,
-        "other": 15,
-        "internal_control": 15,
-        "methodical_theme": 15,
-    }.get(kind, 15)
+SHORT_ROW_BY_KIND = {
+    "ege": 3,
+    "gia": 4,
+    "dpr": 5,
+    "olympiad": 6,
+    "iou": 7,
+    "contest": 8,
+    "organized_event": 9,
+    "professional_event": 10,
+    "association": 11,
+    "professional_contest": 12,
+    "mentoring": 13,
+    "publication": 14,
+    "other": 15,
+    "internal_control": 15,
+    "methodical_theme": 15,
+}
 
 
 def short_record_text(record):
-    parts = [
+    return join_parts([
         value(record, "title"),
         value(record, "subject_or_form"),
-        value(record, "success_rate"),
-        value(record, "quality_rate"),
-        value(record, "participants_count"),
-        value(record, "winners_count"),
-        value(record, "presentations_count"),
-        value(record, "meetings_count"),
-        value(record, "people_count"),
-        value(record, "event_date"),
+        f"Успеваемость: {value(record, 'success_rate')}%"
+        if value(record, "success_rate") else "",
+        f"Качество знаний: {value(record, 'quality_rate')}%"
+        if value(record, "quality_rate") else "",
+        f"Участники: {value(record, 'participants_count')}"
+        if value(record, "participants_count") else "",
+        f"Победители и призёры: {value(record, 'winners_count')}"
+        if value(record, "winners_count") else "",
+        f"Выступления: {value(record, 'presentations_count')}"
+        if value(record, "presentations_count") else "",
+        f"Заседания: {value(record, 'meetings_count')}"
+        if value(record, "meetings_count") else "",
+        f"Количество человек: {value(record, 'people_count')}"
+        if value(record, "people_count") else "",
+        record_date(record),
         value(record, "venue"),
         value(record, "participation_format"),
         value(record, "objectives"),
@@ -603,140 +662,110 @@ def short_record_text(record):
         value(record, "volume"),
         value(record, "coauthors"),
         value(record, "notes"),
-    ]
-
-    return "; ".join(part for part in parts if part)
+    ])
 
 
 def fill_short_document(case):
-    doc = prepare_document(Document(), landscape=True)
-    records = records_for(case)
-
-    add_title(
-        doc,
-        "КРАТКАЯ ИНФОРМАЦИЯ",
-        "о результатах деятельности педагогического работника",
+    """
+    Заполняет официальный шаблон краткой информации.
+    Сохраняет его исходную таблицу, заголовки и примечания.
+    """
+    template_path = Path(__file__).with_name(
+        "short_info_template.docx"
     )
 
-    doc.add_paragraph(teacher_information(case))
-
-    doc.add_paragraph(
-        "Сведения представлены по направлениям деятельности "
-        "за пять учебных лет."
-    )
-
-    table = make_table(doc, 16, 16)
-
-    set_cell(table.rows[0].cells[0], "Направления деятельности")
-
-    # Заголовки трёх уровней.
-    for level_index, (level_code, level_title) in enumerate(LEVELS):
-        start_col = 1 + level_index * 5
-        end_col = start_col + 4
-
-        merged = table.rows[0].cells[start_col].merge(
-            table.rows[0].cells[end_col]
+    if not template_path.is_file():
+        raise FileNotFoundError(
+            "Не найден файл core/short_info_template.docx"
         )
 
-        set_cell(merged, level_title)
+    doc = Document(str(template_path))
+    records = records_for(case)
 
-    # Учебные годы в каждом блоке.
-    for level_index in range(3):
-        for year_index, year in enumerate(YEARS):
-            col_index = 1 + level_index * 5 + year_index
-            set_cell(table.rows[1].cells[col_index], year)
+    if not doc.tables:
+        raise ValueError(
+            "В шаблоне краткой информации отсутствует таблица."
+        )
 
-    set_cell(table.rows[1].cells[0], "Показатель")
+    table = doc.tables[0]
 
-    row_names = {
-        3: "Результаты ЕГЭ",
-        4: "Результаты ГИА",
-        5: "Результаты ДПР",
-        6: "Олимпиады",
-        7: "ИОУ",
-        8: "Конкурсы",
-        9: "Организация мероприятий по профилю",
-        10: "Участие в профессиональных мероприятиях",
-        11: "Профессиональные объединения",
-        12: "Профессиональные конкурсы",
-        13: "Наставническая деятельность",
-        14: "Публикации",
-        15: "Другая информация",
-    }
+    if len(table.rows) < 16 or len(table.columns) < 16:
+        raise ValueError(
+            "Структура краткой информации отличается "
+            "от ожидаемой: требуется таблица 16 × 16."
+        )
 
-    for row_index, title in row_names.items():
-        set_cell(table.rows[row_index].cells[0], title)
+    # Удаляем служебную надпись шаблона.
+    if doc.paragraphs:
+        set_paragraph(doc.paragraphs[0], "")
+
+    # Заполняем сведения об учителе в исходной строке шаблона.
+    if len(doc.paragraphs) > 1:
+        replace_underscores(
+            doc.paragraphs[1],
+            prepare_teacher_text(case),
+        )
 
     for record in records:
-        if record.academic_year not in YEARS:
+        year = record_year(record)
+
+        if year not in YEARS:
             continue
 
-        year_index = YEARS.index(record.academic_year)
+        kind = value(record, "kind")
+        level = value(record, "level")
 
-        # Международные показатели включаются в раздел
-        # «Другая информация» с отдельной пометкой.
-        if record.level == "international":
+        # Международные сведения согласно примечанию шаблона
+        # относятся к строке «Другая информация».
+        if level == "international":
             row_index = 15
             level_index = 0
-            text = (
-                "Международный уровень: "
-                f"{KIND_NAMES.get(record.kind, record.kind)}. "
-                f"{short_record_text(record)}"
-            )
 
-        else:
-            if record.level not in [
-                "republican",
-                "municipal",
-                "institutional",
-            ]:
-                continue
+            text = join_parts([
+                "Международный уровень",
+                kind_name(record),
+                short_record_text(record),
+            ])
 
-            # Институциональный уровень за 2021–2022
-            # не заполняется.
-            if (
-                record.level == "institutional"
-                and record.academic_year == "2021-2022"
-            ):
-                continue
-
-            row_index = short_row_for_kind(record.kind)
+        elif level in ("republican", "municipal", "institutional"):
+            row_index = SHORT_ROW_BY_KIND.get(kind, 15)
 
             level_index = {
                 "republican": 0,
                 "municipal": 1,
                 "institutional": 2,
-            }[record.level]
+            }[level]
+
+            # В официальном бланке институциональный уровень
+            # за 2021–2022 учебный год не предусмотрен.
+            if (
+                level == "institutional"
+                and year == "2021-2022"
+            ):
+                continue
 
             text = short_record_text(record)
 
-            if record.kind in ("internal_control", "methodical_theme"):
-                text = (
-                    f"{KIND_NAMES.get(record.kind, record.kind)}: "
-                    f"{text}"
-                )
+            if kind in ("internal_control", "methodical_theme"):
+                text = join_parts([
+                    kind_name(record),
+                    text,
+                ])
+
+        else:
+            # Запись без указанного уровня нельзя достоверно
+            # отнести к одной из трёх колонок уровня.
+            continue
 
         if not text:
             continue
 
+        year_index = YEARS.index(year)
         col_index = 1 + level_index * 5 + year_index
 
         append_cell(
             table.rows[row_index].cells[col_index],
             text,
         )
-
-    doc.add_paragraph(
-        "Примечание: международные показатели размещены "
-        "в разделе «Другая информация», поскольку отдельный "
-        "международный блок в используемой структуре таблицы "
-        "не предусмотрен."
-    )
-
-    doc.add_paragraph(
-        "Документ сформирован автоматически на основе сведений, "
-        "внесённых пользователем. Перед использованием необходимо "
-        "проверить полноту и правильность информации."
-    )
 
     return save_document(doc)
