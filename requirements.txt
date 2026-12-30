@@ -10,3 +10,4 @@ dj-database-url==2.3.0
 psycopg[binary]==3.2.12
 
 pypdfium2>=4.30.0
+django-storages[s3]>=1.14.6
